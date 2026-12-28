@@ -2,6 +2,8 @@ English | [한국어](README.ko.md)
 
 # recheck
 
+[![tests](https://github.com/wer146262/recheck/actions/workflows/tests.yml/badge.svg)](https://github.com/wer146262/recheck/actions/workflows/tests.yml)
+
 When you review an AI coding agent's work **over and over**, recheck hides the parts you have already checked and shows only what changed since.
 
 ![The recheck review screen in round 2: three hunks left to review, labelled invalidated, response F1 and newly touched, with one impact warning below and the open finding on the right](docs/review-screen.png)

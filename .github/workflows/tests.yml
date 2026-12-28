@@ -1,0 +1,48 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새로 올리면 앞선 실행은 멈춘다
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-latest(26.04)에는 Python 3.9 빌드가 없어서 24.04로 고정한다
+        os: [ubuntu-24.04]
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        include:
+          # macOS에서는 지원하는 가장 낮은 버전과 가장 높은 버전만 돌린다
+          - os: macos-latest
+            python: "3.9"
+          - os: macos-latest
+            python: "3.15"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Show versions
+        run: |
+          python --version
+          git --version
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Install the package and run it
+        run: |
+          python -m pip install .
+          recheck --version
+          recheck --lang en --help

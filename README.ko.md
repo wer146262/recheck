@@ -2,6 +2,8 @@
 
 # recheck
 
+[![tests](https://github.com/wer146262/recheck/actions/workflows/tests.yml/badge.svg)](https://github.com/wer146262/recheck/actions/workflows/tests.yml)
+
 AI 코딩 에이전트의 결과물을 **여러 번 다시 점검할 때**, 이미 확인한 부분은 숨기고 달라진 부분만 보여주는 도구입니다.
 
 ![회차 2의 recheck 검토 화면: 봐야 할 영역 3개가 승인 무효, 지적 대응 F1, 새로 손댄 파일로 표시되고, 아래에 영향 경고 1건, 오른쪽에 열린 지적이 있다](docs/review-screen.ko.png)
