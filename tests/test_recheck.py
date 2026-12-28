@@ -174,6 +174,25 @@ class TestRounds(Sandbox):
         files = {it.hunk.file for it in self.view().items}
         self.assertEqual(files, {".gitignore", "new.py"})
 
+    def test_same_second_same_size_edit_is_seen(self):
+        """인덱스에 기록된 시각과 같은 초에, 크기가 같게 고친 파일도 스냅샷에 잡혀야 한다.
+
+        git은 인덱스 파일의 시각으로 이런 경우를 가려내므로, 임시 인덱스를 만들 때 그 시각을 잃으면 변경을 놓친다.
+        """
+        self.sh("git", "config", "core.trustctime", "false")  # 테스트가 실제 시계에 기대지 않도록 mtime만 보게 한다
+        path = os.path.join(self.dir, "a.py")
+        index = os.path.join(self.dir, ".git", "index")
+        t = 1_700_000_000
+        os.utime(path, (t, t))
+        self.sh("git", "add", "a.py")   # 인덱스 항목에 시각 t가 기록된다
+        os.utime(index, (t, t))          # 인덱스도 같은 초에 쓰인 것처럼
+        self.start()
+        self.edit("a.py", "x = 1", "x = 7")  # 크기가 같다
+        os.utime(path, (t, t))               # 같은 초에 고친 것처럼
+        self.assertIsNotNone(self.snap())
+        view = self.view()
+        self.assertEqual([it.hunk.added for it in view.items], [["    x = 7"]])
+
     def test_stale_detection(self):
         self.round1()
         self.edit("b.py", "return 2", "return 200")

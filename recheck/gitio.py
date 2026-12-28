@@ -281,6 +281,10 @@ class Repo:
         try:
             if os.path.exists(real):
                 shutil.copyfile(real, tmp)
+                # 인덱스 파일의 시각까지 옮긴다. git은 "파일이 인덱스와 같은 초에 고쳐졌는가"를 이 시각으로
+                # 가려서 내용을 다시 읽는데, 복사본의 시각이 새것이면 크기가 같은 변경을 놓친다.
+                st = os.stat(real)
+                os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
             self.git(["add", "-A", "--", "."], env=env)
             return self.git(["write-tree"], env=env).strip()
         finally:
