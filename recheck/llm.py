@@ -14,6 +14,8 @@ import subprocess
 import tempfile
 from typing import Dict
 
+from .i18n import _
+
 # 이 값이 설정된 환경에서 실행된 recheck hook은 아무 일도 하지 않는다.
 # (cli 경로에서 띄운 claude가 다시 recheck hook을 부르는 것을 막는다.)
 INTERNAL_ENV = "RECHECK_INTERNAL"
@@ -58,15 +60,15 @@ def pick_backend(cfg: Dict[str, str]) -> str:
             return "cli"
         if importlib.util.find_spec("anthropic") is not None:
             return "api"
-        raise LLMUnavailable(SETUP_GUIDE)
+        raise LLMUnavailable(_(SETUP_GUIDE))
     if b == "cmd" and not s["cmd"]:
-        raise LLMUnavailable("llm=cmd인데 명령이 없습니다. `recheck config cmd '<명령>'`으로 지정하세요.")
+        raise LLMUnavailable(_("llm=cmd인데 명령이 없습니다. `recheck config cmd '<명령>'`으로 지정하세요."))
     if b == "cli" and not shutil.which("claude"):
-        raise LLMUnavailable("llm=cli인데 `claude` 명령을 찾을 수 없습니다.")
+        raise LLMUnavailable(_("llm=cli인데 `claude` 명령을 찾을 수 없습니다."))
     if b == "api" and importlib.util.find_spec("anthropic") is None:
-        raise LLMUnavailable("llm=api인데 anthropic 패키지가 없습니다. `pip install anthropic`을 실행하세요.")
+        raise LLMUnavailable(_("llm=api인데 anthropic 패키지가 없습니다. `pip install anthropic`을 실행하세요."))
     if b not in ("api", "cli", "cmd"):
-        raise LLMUnavailable("알 수 없는 llm 설정: %s (auto, api, cli, cmd 중 하나)" % b)
+        raise LLMUnavailable(_("알 수 없는 llm 설정: %s (auto, api, cli, cmd 중 하나)") % b)
     return b
 
 
@@ -78,18 +80,18 @@ def extract_json(text: str) -> dict:
     except ValueError:
         start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
-            raise LLMError("모델 답이 JSON이 아닙니다: %s" % text[:200])
+            raise LLMError(_("모델 답이 JSON이 아닙니다: %s") % text[:200])
         try:
             data = json.loads(text[start:end + 1])
         except ValueError:
-            raise LLMError("모델 답이 JSON이 아닙니다: %s" % text[:200])
+            raise LLMError(_("모델 답이 JSON이 아닙니다: %s") % text[:200])
     if not isinstance(data, dict):
-        raise LLMError("모델 답이 JSON 객체가 아닙니다.")
+        raise LLMError(_("모델 답이 JSON 객체가 아닙니다."))
     return data
 
 
 def _json_instruction(schema: dict) -> str:
-    return ("\n\n답은 아래 JSON 스키마를 따르는 JSON 객체 하나만 출력하세요. 다른 글은 쓰지 마세요.\n"
+    return (_("\n\n답은 아래 JSON 스키마를 따르는 JSON 객체 하나만 출력하세요. 다른 글은 쓰지 마세요.\n")
             + json.dumps(schema, ensure_ascii=False))
 
 
@@ -105,7 +107,7 @@ def _api(model: str, system: str, user: str, schema: dict) -> dict:
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
     )
     last_stop = ""
-    for _ in range(2):  # 스키마 불일치로 멈춘 답은 버리고 한 번 다시 보낸다
+    for _attempt in range(2):  # 스키마 불일치로 멈춘 답은 버리고 한 번 다시 보낸다
         try:
             if model in FALLBACK_MODELS:
                 response = client.beta.messages.create(
@@ -113,18 +115,18 @@ def _api(model: str, system: str, user: str, schema: dict) -> dict:
             else:
                 response = client.messages.create(**params)
         except anthropic.AuthenticationError:
-            raise LLMUnavailable("Claude API 인증에 실패했습니다. `ant auth login`을 실행하거나 "
-                                 "ANTHROPIC_API_KEY를 설정하세요.")
+            raise LLMUnavailable(_("Claude API 인증에 실패했습니다. `ant auth login`을 실행하거나 "
+                                 "ANTHROPIC_API_KEY를 설정하세요."))
         except anthropic.PermissionDeniedError as e:
-            raise LLMError("Claude API 권한 오류: %s" % e.message)
+            raise LLMError(_("Claude API 권한 오류: %s") % e.message)
         except anthropic.NotFoundError:
-            raise LLMError("모델 '%s'을(를) 찾을 수 없습니다. `recheck config model <id>`로 바꾸세요." % model)
+            raise LLMError(_("모델 '%s'을(를) 찾을 수 없습니다. `recheck config model <id>`로 바꾸세요.") % model)
         except anthropic.RateLimitError:
-            raise LLMError("Claude API 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요.")
+            raise LLMError(_("Claude API 요청 한도에 걸렸습니다. 잠시 뒤 다시 시도하세요."))
         except anthropic.APIStatusError as e:
-            raise LLMError("Claude API 오류 (%s): %s" % (e.status_code, e.message))
+            raise LLMError(_("Claude API 오류 (%s): %s") % (e.status_code, e.message))
         except anthropic.APIConnectionError:
-            raise LLMError("Claude API에 연결할 수 없습니다. 네트워크를 확인하세요.")
+            raise LLMError(_("Claude API에 연결할 수 없습니다. 네트워크를 확인하세요."))
         last_stop = response.stop_reason or ""
         if last_stop == "end_turn":
             texts = [b.text for b in response.content if b.type == "text"]
@@ -132,7 +134,7 @@ def _api(model: str, system: str, user: str, schema: dict) -> dict:
                 return extract_json(texts[-1])
         if last_stop != "schema_enforcement_failed":
             break
-    raise LLMError("모델이 쓸 수 있는 답을 내지 않았습니다 (stop_reason=%s)." % last_stop)
+    raise LLMError(_("모델이 쓸 수 있는 답을 내지 않았습니다 (stop_reason=%s).") % last_stop)
 
 
 def _cli(model: str, system: str, user: str, schema: dict) -> dict:
@@ -152,16 +154,16 @@ def _cli(model: str, system: str, user: str, schema: dict) -> dict:
             p = subprocess.run(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
         except subprocess.TimeoutExpired:
-            raise LLMError("claude 실행이 300초 안에 끝나지 않았습니다.")
+            raise LLMError(_("claude 실행이 300초 안에 끝나지 않았습니다."))
     out = p.stdout.decode("utf-8", "replace")
     if p.returncode != 0:
-        raise LLMError("claude 실행 실패: %s" % (p.stderr.decode("utf-8", "replace").strip() or out[:300]))
+        raise LLMError(_("claude 실행 실패: %s") % (p.stderr.decode("utf-8", "replace").strip() or out[:300]))
     try:
         envelope = json.loads(out)
     except ValueError:
-        raise LLMError("claude 출력이 JSON이 아닙니다: %s" % out[:200])
+        raise LLMError(_("claude 출력이 JSON이 아닙니다: %s") % out[:200])
     if envelope.get("is_error"):
-        raise LLMError("claude 오류: %s" % str(envelope.get("result", ""))[:300])
+        raise LLMError(_("claude 오류: %s") % str(envelope.get("result", ""))[:300])
     return extract_json(str(envelope.get("result", "")))
 
 
@@ -173,9 +175,9 @@ def _cmd(cmd: str, system: str, user: str, schema: dict) -> dict:
         p = subprocess.run(cmd, shell=True, env=env, input=prompt.encode("utf-8"),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
     except subprocess.TimeoutExpired:
-        raise LLMError("LLM 명령이 300초 안에 끝나지 않았습니다.")
+        raise LLMError(_("LLM 명령이 300초 안에 끝나지 않았습니다."))
     if p.returncode != 0:
-        raise LLMError("LLM 명령 실패 (종료 코드 %d): %s" % (
+        raise LLMError(_("LLM 명령 실패 (종료 코드 %d): %s") % (
             p.returncode, p.stderr.decode("utf-8", "replace").strip()[:300]))
     return extract_json(p.stdout.decode("utf-8", "replace"))
 

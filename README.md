@@ -4,8 +4,6 @@ English | [한국어](README.ko.md)
 
 When you review an AI coding agent's work **over and over**, recheck hides the parts you have already checked and shows only what changed since.
 
-> **Note:** the command output and the review screen are in Korean for now. The tables below give each Korean label next to its meaning.
-
 - A change you approved stays hidden as long as its content is the same.
 - If an approved place changes again, it comes back to the top as "approval invalidated".
 - If the code at a place you flagged has not changed, the finding is marked "unchanged".
@@ -61,7 +59,7 @@ recheck snap                             # record round 2
 recheck                                  # only what changed is shown
 ```
 
-When no hunks and no open findings are left, recheck prints "검토 완료" (review complete). End the session with `recheck end`.
+When no hunks and no open findings are left, recheck prints "Review complete". End the session with `recheck end`.
 
 ## Commands
 
@@ -74,7 +72,7 @@ When no hunks and no open findings are left, recheck prints "검토 완료" (rev
 | `show [id...]` | Show hunks, or findings such as `F1`. With no id, show the whole queue |
 | `ok <id...>` / `ok --file PATH` / `ok --all` | Approve |
 | `unok <id...>` | Undo an approval (find ids with `status --all`) |
-| `ack <id or name...>` / `ack --all` | Mark impact warnings as checked. Give the id of a hunk that has a warning, or a name shown in the warning (`ack withinStorage`) |
+| `ack <id or name...>` / `ack --all` | Mark impact warnings as checked. Give the id of a hunk that has a warning, or a name shown in the warning (`ack compute_total`) |
 | `note <target> <text> [--check 'COMMAND']` | Add a finding. The target is a hunk id, `path:line-line`, `path`, or `-` (the whole change) |
 | `findings` | List all findings |
 | `resolve` / `reopen` / `drop <F number...>` | Resolve, reopen or remove findings |
@@ -89,20 +87,36 @@ When no hunks and no open findings are left, recheck prints "검토 완료" (rev
 
 Put `-C PATH` before any command to run it in the repository at that folder, for example `recheck -C ~/work/app status`.
 
+## Language
+
+Command output and the review screen come in English and Korean. recheck uses Korean when your locale (`LC_ALL`, `LC_MESSAGES`, `LANG`) or, on macOS, your system language is Korean, and English otherwise.
+
+To choose yourself, put `--lang en` or `--lang ko` before the command, or set `RECHECK_LANG` to make it stick.
+
+```bash
+recheck --lang ko status
+```
+
+```bash
+export RECHECK_LANG=en
+```
+
+The fix request from `recheck prompt` and the instructions sent to the LLM follow the same language, so the judge's reasons come back in it too.
+
 ## Labels
 
 Each hunk in the queue carries one of these labels.
 
-| Label shown | Meaning |
+| Label | Meaning |
 |---|---|
-| 승인 무효 (approval invalidated) | An approved hunk changed again after the previous round |
-| 지적 대응 F1 (response to F1) | The flagged place, including 3 lines before and after, changed |
-| 범위 밖 (out of scope) | A file outside `--scope` changed |
-| 새로 손댄 파일 (newly touched file) | The file was not in earlier rounds and no finding refers to it |
-| 신규 (new) | A change seen for the first time |
-| 미검토 (not reviewed) | Present since an earlier round but not approved yet |
+| `invalidated` | An approved hunk changed again after the previous round |
+| `response F1` | The flagged place, including 3 lines before and after, changed |
+| `out of scope` | A file outside `--scope` changed |
+| `newly touched` | The file was not in earlier rounds and no finding refers to it |
+| `new` | A change seen for the first time |
+| `unreviewed` | Present since an earlier round but not approved yet |
 
-Each finding is shown as one of `새 지적` (new), `변경됨` (changed), `그대로` (unchanged), `확인 실패` (check failed) or `해결` (resolved). In a round where the judge ran, the model's verdict and reason are shown with it, as in `변경됨 · AI 해결로 봄` (changed · AI judged it fixed). `[자동]` marks a finding that was extracted automatically from a message.
+Each finding is shown as one of `new`, `changed`, `unchanged`, `check failed` or `resolved`. In a round where the judge ran, the model's verdict and reason are shown with it, as in `changed · AI: fixed`. `[auto]` marks a finding that was extracted automatically from a message.
 
 ## Impact warnings
 
@@ -110,18 +124,16 @@ Even when an approved hunk is unchanged, `status` and the review screen warn you
 
 | Warning | Meaning |
 |---|---|
-| 의존 대상 변경 (dependency changed) | The definition of a name the approved code uses (function, class, constant) changed or was removed after the approval |
-| 호출부 변경 (caller changed) | A line that uses a function the approved code defines or modifies was added or changed after the approval |
+| `dependency changed` | The definition of a name the approved code uses (function, class, constant) changed or was removed after the approval |
+| `caller changed` | A line that uses a function the approved code defines or modifies was added or changed after the approval |
 
 ```text
-영향 경고 2건 (승인한 코드는 그대로지만 관련 코드가 바뀌었습니다. 확인 후 `recheck ack <id 또는 이름>`)
-  의존 대상 변경: `withinStorage`의 정의(apps/api/src/usage/index.mjs:52)가 승인 이후 바뀜
-      승인 영역: 28aef apps/api/src/feed/index.mjs:4, 176c3 apps/api/src/feed/index.mjs:161-162
-  호출부 변경: `authorize`을(를) 쓰는 apps/api/src/shares/index.mjs:268이(가) 승인 이후 바뀜
-      승인 영역: b4013 apps/api/src/shares/index.mjs:42-54
+1 impact warning (approved code is unchanged but related code changed. After checking: `recheck ack <id or name>`)
+  dependency changed: the definition of `compute_total` (pricing.py:1) changed after approval
+      approved hunks: 6c2db cart.py:5-6
 ```
 
-This output says there are two impact warnings. The first is a changed dependency: the definition of `withinStorage` changed after the approval, and two approved hunks use it. The second is a changed caller: a line that uses `authorize` changed, and one approved hunk defines it.
+Here `cart.py` was approved in an earlier round and has not changed, but `compute_total`, which it calls, got a new definition afterwards.
 
 - Warnings with the same cause are grouped into one, with the affected approved hunks listed under it.
 - A warning does not invalidate the approval. Read the approved code again and, if it is fine, clear the warning with `recheck ack`.
@@ -192,7 +204,7 @@ With the hook installed this happens for every message you send. Remove a wrong 
 recheck judge
 ```
 
-For each open finding, the model gets the diff since the round in which the finding was added, plus the current code, and is asked whether the finding is fixed. It does not get the explanation written by the agent that made the change. The result is stored in the ledger as `해결로 봄` (judged fixed), `미해결` (not fixed) or `판단 불가` (cannot tell), with a sentence giving the reason.
+For each open finding, the model gets the diff since the round in which the finding was added, plus the current code, and is asked whether the finding is fixed. It does not get the explanation written by the agent that made the change. The result is stored in the ledger as `fixed`, `not fixed` or `unclear`, with a sentence giving the reason.
 
 - A verdict does not change the state of a finding. After checking, confirm with `recheck resolve F<number>`.
 - The whole diff is considered, so a fix made somewhere other than the flagged place is judged too.

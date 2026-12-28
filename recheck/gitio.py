@@ -10,6 +10,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from .i18n import _
+
 BIG = 10 ** 9
 Interval = Tuple[int, int]
 
@@ -54,10 +56,10 @@ def git(cwd: str, args: List[str], env: Optional[Dict[str, str]] = None, check: 
             cwd=cwd, env=full, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
     except FileNotFoundError:
-        raise GitError("git을 찾을 수 없습니다.")
+        raise GitError(_("git을 찾을 수 없습니다."))
     if check and p.returncode != 0:
         msg = p.stderr.decode("utf-8", "replace").strip()
-        raise GitError("git %s 실패: %s" % (args[0], msg))
+        raise GitError(_("git %s 실패: %s") % (args[0], msg))
     return p.stdout.decode("utf-8", "surrogateescape")
 
 
@@ -111,11 +113,11 @@ class Hunk:
 
     def loc(self) -> str:
         if self.kind == "binary":
-            return "%s (바이너리)" % self.file
+            return _("%s (바이너리)") % self.file
         if self.kind == "meta":
-            return "%s (파일 속성)" % self.file
+            return _("%s (파일 속성)") % self.file
         if self.new_count == 0:
-            return "%s:%d (삭제)" % (self.file, max(1, self.new_start))
+            return _("%s:%d (삭제)") % (self.file, max(1, self.new_start))
         if self.new_count == 1:
             return "%s:%d" % (self.file, self.new_start)
         return "%s:%d-%d" % (self.file, self.new_start, self.new_start + self.new_count - 1)
@@ -256,10 +258,10 @@ class Repo:
             if out:
                 return out, "HEAD"
             empty = self.git(["hash-object", "-t", "tree", "/dev/null"]).strip()
-            return empty, "빈 저장소"
+            return empty, _("빈 저장소")
         out = self.git(["rev-parse", "--verify", "-q", rev + "^{commit}"], check=False).strip()
         if not out:
-            raise GitError("기준 '%s'을(를) 커밋으로 해석할 수 없습니다." % rev)
+            raise GitError(_("기준 '%s'을(를) 커밋으로 해석할 수 없습니다.") % rev)
         return out, rev
 
     def tree_of(self, rev: str) -> str:

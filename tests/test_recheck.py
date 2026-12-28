@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ["RECHECK_LANG"] = "ko"  # 아래 테스트는 한국어 출력을 기준으로 한다 (영어는 test_i18n.py)
 
 from recheck import core  # noqa: E402
 from recheck.cli import main  # noqa: E402

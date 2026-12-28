@@ -87,6 +87,22 @@ recheck                                  # 달라진 것만 보임
 
 모든 명령 앞에 `-C 경로`를 붙이면 그 폴더의 저장소에서 실행합니다. (예: `recheck -C ~/work/app status`)
 
+## 표시 언어
+
+명령 출력과 검토 화면은 한국어와 영어를 지원합니다. 로캘(`LC_ALL`, `LC_MESSAGES`, `LANG`)이나 macOS의 시스템 언어가 한국어이면 한국어로, 그렇지 않으면 영어로 나옵니다.
+
+직접 고르려면 명령 앞에 `--lang ko`나 `--lang en`을 붙이고, 계속 쓰려면 `RECHECK_LANG`을 설정합니다.
+
+```bash
+recheck --lang en status
+```
+
+```bash
+export RECHECK_LANG=ko
+```
+
+`recheck prompt`가 만드는 수정 요청문과 LLM에 보내는 지시문도 같은 언어를 따르므로, 판정 근거도 그 언어로 돌아옵니다.
+
 ## 분류
 
 | 표시 | 의미 |

@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from . import impact
 from .gitio import Hunk, Repo, by_file, touches
 from .ledger import Finding, Ledger, Round, Session
+from .i18n import _
 
 # 지적 위치에서 이 줄 수 이내의 변경은 "지적한 곳이 바뀜"으로 본다.
 MARGIN = 3
@@ -16,6 +17,10 @@ ORDER = ["invalidated", "response", "scope", "new", "carried"]
 PROMPT_HEADER = ("다음 지적 사항을 수정해 주세요. 지적과 무관한 코드는 바꾸지 말고, "
                  "끝나면 지적 번호별로 무엇을 어디서 고쳤는지 알려 주세요.")
 JUDGE_LABEL = {"resolved": "해결로 봄", "not_resolved": "미해결", "unclear": "판단 불가"}
+
+
+def judge_label(verdict: str) -> str:
+    return _(JUDGE_LABEL.get(verdict, verdict))
 
 
 @dataclass
@@ -58,7 +63,7 @@ class View:
 
     @property
     def approved_lines(self) -> int:
-        return sum(h.lines for _, h in self.approved)
+        return sum(h.lines for _hid, h in self.approved)
 
     @property
     def open_findings(self) -> List[FindingView]:
@@ -172,31 +177,31 @@ def _finding_view(f: Finding, n: int, items: List[Item]) -> FindingView:
     related = [it.id for it in items if f.id in it.findings]
     hint = ""
     if f.status == "resolved":
-        verdict, text = "resolved", "해결"
+        verdict, text = "resolved", _("해결")
         if f.resolved_by == "check":
-            text += " (확인 명령 통과)"
+            text += _(" (확인 명령 통과)")
     elif f.check_cmd and f.check_round == n and f.check_ok is False:
-        verdict, text = "check_failed", "확인 실패"
+        verdict, text = "check_failed", _("확인 실패")
         if f.reopened_round == n:
-            text += " (재발)"
+            text += _(" (재발)")
     elif n <= f.created_round:
-        verdict, text = "new", "새 지적"
+        verdict, text = "new", _("새 지적")
     elif f.file is None:
-        verdict, text = "look", "확인 필요"
+        verdict, text = "look", _("확인 필요")
     elif n in f.changed_rounds:
-        verdict, text = "changed", "변경됨"
+        verdict, text = "changed", _("변경됨")
         if not related:
-            hint = "관련 영역 없음: 변경이 되돌려졌거나 이미 승인한 내용과 같습니다"
+            hint = _("관련 영역 없음: 변경이 되돌려졌거나 이미 승인한 내용과 같습니다")
     else:
-        verdict, text = "unchanged", "그대로"
+        verdict, text = "unchanged", _("그대로")
         others = len([it for it in items if it.hunk.file == f.file and it.category != "carried"])
         if others:
-            hint = "같은 파일의 다른 곳 %d개 영역은 바뀌었습니다" % others
+            hint = _("같은 파일의 다른 곳 %d개 영역은 바뀌었습니다") % others
     fv = FindingView(finding=f, verdict=verdict, text=text, items=related, hint=hint)
     if f.status == "open" and f.judge_verdict and f.judge_round == n and n > 0:
         fv.judge = f.judge_verdict
         fv.judge_reason = f.judge_reason or ""
-        fv.text += " · AI " + JUDGE_LABEL.get(f.judge_verdict, f.judge_verdict)
+        fv.text += _(" · AI %s") % judge_label(f.judge_verdict)
     return fv
 
 
@@ -246,9 +251,9 @@ def compute_view(repo: Repo, led: Ledger, sess: Session, check_stale: bool = Tru
                             covered.add(hp.key)
             continue
         if n > 1 and h.key in prev_keys:
-            view.items.append(Item(hunk=h, id=hid, category="carried", label="미검토"))
+            view.items.append(Item(hunk=h, id=hid, category="carried", label=_("미검토")))
             continue
-        item = Item(hunk=h, id=hid, category="new", label="신규")
+        item = Item(hunk=h, id=hid, category="new", label=_("신규"))
         tags: List[str] = []
         if n > 1:
             item.inter = [ih for ih in inter.get(h.file, []) if touches(ih.new_iv(), h.new_iv())]
@@ -270,18 +275,18 @@ def compute_view(repo: Repo, led: Ledger, sess: Session, check_stale: bool = Tru
                         item.findings.append(f.id)
             if invalidated:
                 item.category = "invalidated"
-                tags.append("승인 무효")
+                tags.append(_("승인 무효"))
             if item.findings:
                 if not invalidated:
                     item.category = "response"
-                tags.append("지적 대응 " + ", ".join("F%d" % i for i in item.findings))
+                tags.append(_("지적 대응 ") + ", ".join("F%d" % i for i in item.findings))
         if not tags:
             if not in_scope(h.file, sess.scope):
                 item.category = "scope"
-                tags.append("범위 밖")
+                tags.append(_("범위 밖"))
             elif n > 1 and h.file not in prev_files and h.file not in finding_files:
                 item.category = "scope"
-                tags.append("새로 손댄 파일")
+                tags.append(_("새로 손댄 파일"))
         if tags:
             item.label = " · ".join(tags)
         view.items.append(item)
@@ -312,7 +317,7 @@ def run_checks(repo: Repo, led: Ledger, sess: Session, timeout: int = 600) -> Li
             ok = p.returncode == 0
             out = p.stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
-            ok, out = False, "시간 초과 (%d초)" % timeout
+            ok, out = False, _("시간 초과 (%d초)") % timeout
         f.check_round, f.check_ok, f.check_output = n, ok, out[-2000:]
         change = ""
         if ok and f.status == "open":
@@ -332,20 +337,20 @@ def build_prompt(view: View, include_resolved: bool = False) -> str:
     opens = [fv for fv in view.open_findings if include_resolved or fv.judge != "resolved"]
     if not opens:
         return ""
-    lines = [PROMPT_HEADER, ""]
+    lines = [_(PROMPT_HEADER), ""]
     for i, fv in enumerate(opens, 1):
         f = fv.finding
         lines.append("%d. [%s] %s" % (i, f.fid, f.loc()))
         for part in f.message.split("\n"):
             lines.append("   " + part)
         if fv.verdict == "unchanged":
-            lines.append("   (직전 회차에서 이 위치의 코드가 바뀌지 않았습니다.)")
+            lines.append(_("   (직전 회차에서 이 위치의 코드가 바뀌지 않았습니다.)"))
         elif fv.verdict == "changed":
-            lines.append("   (직전 회차에서 이 위치가 바뀌었지만 아직 해결로 확인되지 않았습니다.)")
+            lines.append(_("   (직전 회차에서 이 위치가 바뀌었지만 아직 해결로 확인되지 않았습니다.)"))
         elif fv.verdict == "check_failed":
-            lines.append("   (확인 명령이 실패했습니다.)")
+            lines.append(_("   (확인 명령이 실패했습니다.)"))
         if fv.judge in ("not_resolved", "unclear") and fv.judge_reason:
-            lines.append("   (별도 모델 판정: %s. %s)" % (JUDGE_LABEL[fv.judge], fv.judge_reason))
+            lines.append(_("   (별도 모델 판정: %s. %s)") % (judge_label(fv.judge), fv.judge_reason))
         if f.check_cmd:
-            lines.append("   확인 명령: %s" % f.check_cmd)
+            lines.append(_("   확인 명령: %s") % f.check_cmd)
     return "\n".join(lines) + "\n"

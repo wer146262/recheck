@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 from typing import List, Optional, Set, Tuple
 
-from . import core, llm
+from . import core, i18n, llm
 from .gitio import Hunk, Repo
+from .i18n import _
 from .ledger import Finding, Ledger, Message, Session
 
 MAX_CHARS = 60000        # 모델에 보내는 diff·영역 목록의 상한
@@ -76,9 +77,17 @@ def clean(s: str) -> str:
     return s.encode("utf-8", "replace").decode("utf-8")
 
 
+def system_prompt(kind: str) -> str:
+    """모델에 주는 지시문. 표시 언어를 따라가므로 판정 근거도 그 언어로 돌아온다."""
+    if i18n.lang() == "en":
+        return i18n.EXTRACT_SYSTEM_EN if kind == "extract" else i18n.JUDGE_SYSTEM_EN
+    return EXTRACT_SYSTEM if kind == "extract" else JUDGE_SYSTEM
+
+
 def strip_own_prompt(text: str) -> str:
     text = OWN_ITEM_RE.sub("", text)
-    return "\n".join(l for l in text.split("\n") if not l.startswith(core.PROMPT_HEADER[:20]))
+    heads = (core.PROMPT_HEADER[:20], i18n.EN[core.PROMPT_HEADER][:20])  # 어느 언어로 만든 요청문이든 걸러 낸다
+    return "\n".join(l for l in text.split("\n") if not l.startswith(heads))
 
 
 def _hunk_block(hid: str, h: Hunk, body: bool) -> str:
@@ -89,7 +98,7 @@ def _hunk_block(hid: str, h: Hunk, body: bool) -> str:
         return head
     lines = ["-" + l for l in h.removed] + ["+" + l for l in h.added]
     if len(lines) > 40:
-        lines = lines[:40] + ["… (%d줄 생략)" % (len(lines) - 40)]
+        lines = lines[:40] + [_("… (%d줄 생략)") % (len(lines) - 40)]
     return head + "\n" + "\n".join(lines)
 
 
@@ -101,7 +110,7 @@ def hunk_listing(pool: List[Tuple[str, Hunk]]) -> str:
         block = _hunk_block(hid, h, body=used < MAX_CHARS)
         used += len(block)
         blocks.append(block)
-    return "\n\n".join(blocks) or "(없음)"
+    return "\n\n".join(blocks) or _("(없음)")
 
 
 def resolve_target(repo: Repo, pool: List[Tuple[str, Hunk]], rev: str, target: str):
@@ -140,17 +149,17 @@ def extract_findings(repo: Repo, led: Ledger, sess: Session, text: str,
     if len(body) < 2 or body.startswith("/"):
         return []
     if len(body) > MAX_MESSAGE_CHARS:
-        body = body[:MAX_MESSAGE_CHARS] + "\n… (메시지가 길어 여기까지만 전달됨)"
+        body = body[:MAX_MESSAGE_CHARS] + _("\n… (메시지가 길어 여기까지만 전달됨)")
     view = core.compute_view(repo, led, sess, check_stale=False)
     pool = [(it.id, it.hunk) for it in view.items] + view.approved
     existing = "\n".join(
         "%s %s: %s" % (fv.finding.fid, fv.finding.loc(), fv.finding.message) for fv in view.findings
-    ) or "(없음)"
+    ) or _("(없음)")
     user = clean(
-        "<변경_영역>\n%s\n</변경_영역>\n\n<기존_지적>\n%s\n</기존_지적>\n\n<사용자_메시지>\n%s\n</사용자_메시지>"
+        _("<변경_영역>\n%s\n</변경_영역>\n\n<기존_지적>\n%s\n</기존_지적>\n\n<사용자_메시지>\n%s\n</사용자_메시지>")
         % (hunk_listing(pool), existing, body)
     )
-    data = llm.complete_json(led.config(), EXTRACT_SYSTEM, user, EXTRACT_SCHEMA)
+    data = llm.complete_json(led.config(), system_prompt("extract"), user, EXTRACT_SCHEMA)
     made = view.round_n if created_round is None else min(created_round, view.round_n)
     out: List[Finding] = []
     for raw in data.get("findings") or []:
@@ -182,7 +191,7 @@ def process_inbox(repo: Repo, led: Ledger, sess: Session) -> List[Tuple[Message,
             led.finish_message(m.id, "error", str(e))
             results.append((m, None, str(e)))
             continue
-        led.finish_message(m.id, "done", ", ".join(f.fid for f in found) or "지적 없음")
+        led.finish_message(m.id, "done", ", ".join(f.fid for f in found) or _("지적 없음"))
         results.append((m, found, ""))
     return results
 
@@ -200,22 +209,22 @@ def diff_since(repo: Repo, a: str, b: str, first_file: Optional[str]) -> Tuple[s
             room = MAX_CHARS - len(text)
             if room > 2000:
                 text += s[:room]
-            text += "\n… (diff가 커서 여기서 잘림)\n"
+            text += _("\n… (diff가 커서 여기서 잘림)\n")
             truncated = True
             break
         text += s
-    return text or "(변경 없음)", truncated
+    return text or _("(변경 없음)"), truncated
 
 
 def code_around(repo: Repo, rev: str, f: Finding) -> str:
     if f.file is None:
-        return "(특정 위치 없음)"
+        return _("(특정 위치 없음)")
     if not repo.has_file(rev, f.file):
-        return "(%s 파일은 현재 없습니다)" % f.file
+        return _("(%s 파일은 현재 없습니다)") % f.file
     lines = repo.file_lines(rev, f.file)
     if f.start is None:
         if len(lines) > 300:
-            return "(파일이 길어 생략함. diff를 보세요)"
+            return _("(파일이 길어 생략함. diff를 보세요)")
         lo, hi, s, e = 1, len(lines), 0, 0
     else:
         s, e = f.start, f.end if f.end is not None else f.start
@@ -244,17 +253,17 @@ def judge_findings(repo: Repo, led: Ledger, sess: Session, ids: Optional[Set[int
         since = rounds[f.created_round - 1].commit if 1 <= f.created_round <= len(rounds) else sess.base
         diff, truncated = diff_since(repo, since, cur.commit, f.file)
         user = clean(
-            "<지적>\n위치: %s\n내용: %s\n</지적>\n\n<현재_코드 설명=\"> 표시가 지적한 줄\">\n%s\n</현재_코드>\n\n"
-            "<지적_이후_변경>\n%s\n</지적_이후_변경>"
+            _("<지적>\n위치: %s\n내용: %s\n</지적>\n\n<현재_코드 설명=\"> 표시가 지적한 줄\">\n%s\n</현재_코드>\n\n"
+            "<지적_이후_변경>\n%s\n</지적_이후_변경>")
             % (f.loc(), f.message, code_around(repo, cur.commit, f), diff)
         )
-        data = llm.complete_json(led.config(), JUDGE_SYSTEM, user, JUDGE_SCHEMA)
+        data = llm.complete_json(led.config(), system_prompt("judge"), user, JUDGE_SCHEMA)
         verdict = data.get("verdict")
         if verdict not in ("resolved", "not_resolved", "unclear"):
             verdict = "unclear"
         reason = str(data.get("reason", "")).strip()
         if truncated:
-            reason += " (변경이 커서 일부만 보고 판정함)"
+            reason += _(" (변경이 커서 일부만 보고 판정함)")
         # 모델을 기다리는 동안 사용자가 상태를 바꿨을 수 있으므로 다시 읽어 판정만 덧붙인다.
         fresh = next((x for x in led.findings(sess.id) if x.id == f.id), None)
         if fresh is None:

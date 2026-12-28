@@ -10,9 +10,10 @@ import sys
 import unicodedata
 from typing import List, Optional, Tuple
 
-from . import core, llm, review, impact
+from . import core, i18n, llm, review, impact
 from .gitio import GitError, Hunk, Repo
 from .ledger import CONFIG_DEFAULTS, Finding, Ledger, Round, Session
+from .i18n import _
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 FID_RE = re.compile(r"^F(\d+)$")
@@ -71,22 +72,22 @@ VERDICT_COLOR = {"unchanged": "1;31", "check_failed": "1;31", "changed": "33", "
 def open_ctx(need_session: bool = True, cwd: Optional[str] = None) -> Ctx:
     repo = Repo.discover(cwd or os.getcwd())
     if repo is None:
-        raise Fail("git 저장소 안에서 실행해 주세요.")
+        raise Fail(_("git 저장소 안에서 실행해 주세요."))
     led = Ledger(repo.state_dir())
     sess = led.active()
     if need_session and sess is None:
-        raise Fail("진행 중인 세션이 없습니다. 먼저 `recheck start`를 실행하세요.")
+        raise Fail(_("진행 중인 세션이 없습니다. 먼저 `recheck start`를 실행하세요."))
     return Ctx(repo, led, sess)
 
 
 def need_round(view: core.View) -> None:
     if view.round_n == 0:
-        raise Fail("아직 기록된 회차가 없습니다. 변경이 생긴 뒤 `recheck snap`을 실행하세요.")
+        raise Fail(_("아직 기록된 회차가 없습니다. 변경이 생긴 뒤 `recheck snap`을 실행하세요."))
 
 
 def stale_warning(view: core.View) -> None:
     if view.stale:
-        out(col("33", "⚠ 마지막 스냅샷 이후 작업 트리가 바뀌었습니다. `recheck snap`으로 새 회차를 기록하세요."))
+        out(col("33", _("⚠ 마지막 스냅샷 이후 작업 트리가 바뀌었습니다. `recheck snap`으로 새 회차를 기록하세요.")))
 
 
 def find_hunks(pool: List[Tuple[str, Hunk]], token: str) -> List[Tuple[str, Hunk]]:
@@ -95,30 +96,30 @@ def find_hunks(pool: List[Tuple[str, Hunk]], token: str) -> List[Tuple[str, Hunk
 
 def pick_hunk(pool: List[Tuple[str, Hunk]], token: str) -> Tuple[str, Hunk]:
     if not HEX_RE.match(token):
-        raise Fail("'%s'은(는) 영역 id가 아닙니다." % token)
+        raise Fail(_("'%s'은(는) 영역 id가 아닙니다.") % token)
     ms = find_hunks(pool, token)
     if not ms:
-        raise Fail("영역 '%s'을(를) 찾을 수 없습니다. `recheck`로 현재 id를 확인하세요." % token)
+        raise Fail(_("영역 '%s'을(를) 찾을 수 없습니다. `recheck`로 현재 id를 확인하세요.") % token)
     if len(ms) > 1:
-        raise Fail("'%s'에 해당하는 영역이 여러 개입니다. 더 길게 입력하세요." % token)
+        raise Fail(_("'%s'에 해당하는 영역이 여러 개입니다. 더 길게 입력하세요.") % token)
     return ms[0]
 
 
 def pick_finding(ctx: Ctx, token: str) -> Finding:
     m = FID_RE.match(token)
     if not m:
-        raise Fail("'%s'은(는) 지적 번호가 아닙니다. 예: F1" % token)
+        raise Fail(_("'%s'은(는) 지적 번호가 아닙니다. 예: F1") % token)
     for f in ctx.led.findings(ctx.sess.id):
         if f.id == int(m.group(1)):
             return f
-    raise Fail("지적 %s을(를) 찾을 수 없습니다." % token)
+    raise Fail(_("지적 %s을(를) 찾을 수 없습니다.") % token)
 
 
 def repo_path(repo: Repo, path: str) -> str:
     full = os.path.realpath(os.path.abspath(path))
     rel = os.path.relpath(full, os.path.realpath(repo.root))
     if rel.startswith(".."):
-        raise Fail("'%s'은(는) 저장소 밖의 경로입니다." % path)
+        raise Fail(_("'%s'은(는) 저장소 밖의 경로입니다.") % path)
     return rel.replace(os.sep, "/")
 
 
@@ -126,28 +127,28 @@ def repo_path(repo: Repo, path: str) -> str:
 
 def render_status(view: core.View, show_all: bool = False) -> None:
     s = view.session
-    out("%s  세션 %s · 회차 %d · 기준 %s (%s)" % (
+    out(_("%s  세션 %s · 회차 %d · 기준 %s (%s)") % (
         col("1", "recheck"), s.id, view.round_n, s.base[:7], s.base_label))
     if s.goal:
-        out("목표: %s" % s.goal)
+        out(_("목표: %s") % s.goal)
     stale_warning(view)
     if view.round_n == 0:
-        out("아직 변경이 없습니다. 에이전트 작업이 끝난 뒤 `recheck snap`을 실행하세요.")
+        out(_("아직 변경이 없습니다. 에이전트 작업이 끝난 뒤 `recheck snap`을 실행하세요."))
         return
     pct = (100 * view.review_lines // view.total_lines) if view.total_lines else 0
-    out("전체 변경 %d개 영역 %d줄 → 이번에 볼 것 %d개 영역 %d줄 (%d%%)" % (
+    out(_("전체 변경 %d개 영역 %d줄 → 이번에 볼 것 %d개 영역 %d줄 (%d%%)") % (
         view.total_hunks, view.total_lines, len(view.items), view.review_lines, pct))
 
     if view.findings:
         out()
-        out(col("1", "지적 사항"))
+        out(col("1", _("지적 사항")))
         for fv in view.findings:
             f = fv.finding
             line = "  %s  %s  %s  %s" % (
                 pad(f.fid, 4), col(VERDICT_COLOR.get(fv.verdict, "0"), pad(fv.text, 22)),
                 pad(f.loc(), 24), first_line(f.message))
             if f.source == "auto":
-                line += col("2", " [자동]")
+                line += col("2", _(" [자동]"))
             if fv.items:
                 line += "  → " + ", ".join(fv.items)
             out(line)
@@ -158,7 +159,7 @@ def render_status(view: core.View, show_all: bool = False) -> None:
 
     if view.items:
         out()
-        out(col("1", "봐야 할 영역"))
+        out(col("1", _("봐야 할 영역")))
         for it in view.items:
             h = it.hunk
             out("  %s  %s  %s  %s  %s" % (
@@ -168,33 +169,33 @@ def render_status(view: core.View, show_all: bool = False) -> None:
 
     if view.reverted:
         out()
-        out(col("1", "되돌려진 승인") + " (승인했던 변경이 사라졌습니다)")
+        out(col("1", _("되돌려진 승인")) + _(" (승인했던 변경이 사라졌습니다)"))
         for h in view.reverted:
             out("  %s  %s" % (pad(h.loc(), 28), first_line(" / ".join(h.added) or " / ".join(h.removed), 50)))
 
     if view.warnings:
         out()
         groups = impact.group_warnings(view.warnings)
-        out(col("1", "영향 경고 %d건" % len(groups))
-            + " (승인한 코드는 그대로지만 관련 코드가 바뀌었습니다. 확인 후 `recheck ack <id 또는 이름>`)")
+        out(col("1", _("영향 경고 %d건") % len(groups))
+            + _(" (승인한 코드는 그대로지만 관련 코드가 바뀌었습니다. 확인 후 `recheck ack <id 또는 이름>`)"))
         for g in groups:
             out("  " + col("33", g.text()))
             shown = ["%s %s" % (w.hunk_id, w.hunk.loc()) for w in g.members[:4]]
-            more = " 외 %d곳" % (len(g.members) - 4) if len(g.members) > 4 else ""
-            out(col("2", "      승인 영역: " + ", ".join(shown) + more))
+            more = _(" 외 %d곳") % (len(g.members) - 4) if len(g.members) > 4 else ""
+            out(col("2", _("      승인 영역: ") + ", ".join(shown) + more))
 
     out()
     if view.approved:
-        out(col("2", "숨김: 승인 후 변동 없는 %d개 영역 %d줄" % (len(view.approved), view.approved_lines)))
+        out(col("2", _("숨김: 승인 후 변동 없는 %d개 영역 %d줄") % (len(view.approved), view.approved_lines)))
         if show_all:
             for hid, h in view.approved:
                 out(col("2", "  %s  %s  +%d -%d" % (hid, pad(h.loc(), 28), len(h.added), len(h.removed))))
     if view.done:
-        out(col("32", "✓ 검토 완료: 볼 영역과 열린 지적이 없습니다.")
-            + (col("33", " (영향 경고 %d건은 남아 있습니다)" % len(impact.group_warnings(view.warnings)))
+        out(col("32", _("✓ 검토 완료: 볼 영역과 열린 지적이 없습니다."))
+            + (col("33", _(" (영향 경고 %d건은 남아 있습니다)") % len(impact.group_warnings(view.warnings)))
                if view.warnings else ""))
     elif not view.items and view.open_findings:
-        out("볼 영역은 없지만 열린 지적이 %d개 있습니다. `recheck prompt`로 수정 요청문을 만드세요." % len(view.open_findings))
+        out(_("볼 영역은 없지만 열린 지적이 %d개 있습니다. `recheck prompt`로 수정 요청문을 만드세요.") % len(view.open_findings))
 
 
 def render_item(ctx: Ctx, view: core.View, it: core.Item, cur: Round) -> None:
@@ -204,7 +205,7 @@ def render_item(ctx: Ctx, view: core.View, it: core.Item, cur: Round) -> None:
         if fv.finding.id in it.findings:
             out(col("33", "   %s: %s" % (fv.finding.fid, first_line(fv.finding.message, 90))))
     if h.kind != "text":
-        out("   " + (h.meta or "내용 변경"))
+        out("   " + (h.meta or _("내용 변경")))
         return
     if h.header:
         out(col("2", "   @@ " + h.header))
@@ -222,7 +223,7 @@ def render_item(ctx: Ctx, view: core.View, it: core.Item, cur: Round) -> None:
             out(col("2", "%6d   %s" % (ln, lines[ln - 1])))
     same = len(it.inter) == 1 and it.inter[0].removed == h.removed and it.inter[0].added == h.added
     if it.inter and not same:
-        out(col("1", "   직전 회차(%d) 이후 이 영역에서 바뀐 부분:" % (view.round_n - 1)))
+        out(col("1", _("   직전 회차(%d) 이후 이 영역에서 바뀐 부분:") % (view.round_n - 1)))
         for ih in it.inter:
             for l in ih.removed:
                 out(col("31", "       - %s" % l))
@@ -257,7 +258,7 @@ def view_json(view: core.View) -> str:
 
 
 def brief(view: core.View) -> str:
-    return "볼 것 %d개 영역 %d줄 (전체 %d줄) · 열린 지적 %d개" % (
+    return _("볼 것 %d개 영역 %d줄 (전체 %d줄) · 열린 지적 %d개") % (
         len(view.items), view.review_lines, view.total_lines, len(view.open_findings))
 
 
@@ -267,17 +268,17 @@ def cmd_start(args) -> int:
     ctx = open_ctx(need_session=False)
     if ctx.sess is not None:
         if not args.force:
-            raise Fail("이미 진행 중인 세션(%s)이 있습니다. `recheck end`로 끝내거나 --force를 쓰세요." % ctx.sess.id)
+            raise Fail(_("이미 진행 중인 세션(%s)이 있습니다. `recheck end`로 끝내거나 --force를 쓰세요.") % ctx.sess.id)
         ctx.repo.delete_refs(ctx.sess.id)
         ctx.led.end_session(ctx.sess.id)
     base, label = ctx.repo.resolve_base(args.base)
     sess = ctx.led.create_session(base, label, args.scope or [], args.goal)
     r = core.snapshot(ctx.repo, ctx.led, sess)
-    out("세션 %s 시작 · 기준 %s (%s)" % (sess.id, base[:7], label))
+    out(_("세션 %s 시작 · 기준 %s (%s)") % (sess.id, base[:7], label))
     if r:
-        out("현재 변경을 회차 1로 기록했습니다. `recheck`로 검토 대기열을 확인하세요.")
+        out(_("현재 변경을 회차 1로 기록했습니다. `recheck`로 검토 대기열을 확인하세요."))
     else:
-        out("아직 변경이 없습니다. 에이전트 작업 뒤 `recheck snap`(또는 Stop hook)이 회차를 기록합니다.")
+        out(_("아직 변경이 없습니다. 에이전트 작업 뒤 `recheck snap`(또는 Stop hook)이 회차를 기록합니다."))
     return 0
 
 
@@ -288,9 +289,9 @@ def cmd_snap(args) -> int:
         core.run_checks(ctx.repo, ctx.led, ctx.sess)
     view = core.compute_view(ctx.repo, ctx.led, ctx.sess, check_stale=False)
     if r is None:
-        out("변경 없음 (회차 %d 유지) · %s" % (view.round_n, brief(view)))
+        out(_("변경 없음 (회차 %d 유지) · %s") % (view.round_n, brief(view)))
     else:
-        out("회차 %d 기록 · %s" % (r.n, brief(view)))
+        out(_("회차 %d 기록 · %s") % (r.n, brief(view)))
     return 0
 
 
@@ -312,7 +313,7 @@ def cmd_show(args) -> int:
     cur = ctx.led.rounds(ctx.sess.id)[-1]
     if not args.ids:
         if not view.items:
-            out("볼 영역이 없습니다.")
+            out(_("볼 영역이 없습니다."))
         for it in view.items:
             render_item(ctx, view, it, cur)
             out()
@@ -324,14 +325,14 @@ def cmd_show(args) -> int:
             out(col("1", "── %s [%s] %s" % (f.fid, fv.text if fv else f.status, f.loc())))
             out("   " + f.message.replace("\n", "\n   "))
             if f.check_cmd:
-                out("   확인 명령: %s" % f.check_cmd)
+                out(_("   확인 명령: %s") % f.check_cmd)
                 if f.check_round is not None:
-                    out("   마지막 실행(회차 %d): %s" % (f.check_round, "통과" if f.check_ok else "실패"))
+                    out(_("   마지막 실행(회차 %d): %s") % (f.check_round, _("통과") if f.check_ok else _("실패")))
                     if not f.check_ok and f.check_output:
                         out(col("2", "   " + f.check_output.strip().replace("\n", "\n   ")))
             if f.judge_verdict:
-                out("   AI 판정(회차 %d): %s. %s" % (
-                    f.judge_round, core.JUDGE_LABEL.get(f.judge_verdict, f.judge_verdict), f.judge_reason or ""))
+                out(_("   AI 판정(회차 %d): %s. %s") % (
+                    f.judge_round, core.judge_label(f.judge_verdict), f.judge_reason or ""))
             for it in view.items:
                 if f.id in it.findings:
                     render_item(ctx, view, it, cur)
@@ -339,7 +340,7 @@ def cmd_show(args) -> int:
             items = {it.hunk.key: it for it in view.items}
             pool = [(it.id, it.hunk) for it in view.items] + view.approved
             hid, h = pick_hunk(pool, token)
-            it = items.get(h.key) or core.Item(hunk=h, id=hid, category="carried", label="승인됨")
+            it = items.get(h.key) or core.Item(hunk=h, id=hid, category="carried", label=_("승인됨"))
             render_item(ctx, view, it, cur)
             for w in view.warnings:
                 if w.hunk.key == h.key:
@@ -362,13 +363,13 @@ def cmd_ok(args) -> int:
     for token in args.ids:
         chosen.append(pick_hunk(pool, token))
     if not chosen:
-        raise Fail("승인할 영역을 지정하세요: id, --file 경로, 또는 --all")
+        raise Fail(_("승인할 영역을 지정하세요: id, --file 경로, 또는 --all"))
     keys = set()
-    for _, h in chosen:
+    for _hid, h in chosen:
         if h.key not in keys:
             ctx.led.approve(ctx.sess.id, h.key, view.round_n, h.file)
             keys.add(h.key)
-    out("승인 %d개 영역 · 남은 것 %d개 영역" % (len(keys), len(pool) - len(keys)))
+    out(_("승인 %d개 영역 · 남은 것 %d개 영역") % (len(keys), len(pool) - len(keys)))
     stale_warning(view)
     return 0
 
@@ -378,9 +379,9 @@ def cmd_unok(args) -> int:
     view = core.compute_view(ctx.repo, ctx.led, ctx.sess, check_stale=False)
     need_round(view)
     for token in args.ids:
-        _, h = pick_hunk(view.approved, token)
+        _hid, h = pick_hunk(view.approved, token)
         ctx.led.unapprove(ctx.sess.id, h.key)
-        out("승인 취소: %s" % h.loc())
+        out(_("승인 취소: %s") % h.loc())
     return 0
 
 
@@ -388,19 +389,19 @@ def cmd_ack(args) -> int:
     ctx = open_ctx()
     view = core.compute_view(ctx.repo, ctx.led, ctx.sess, check_stale=False)
     if not view.warnings:
-        out("확인할 영향 경고가 없습니다.")
+        out(_("확인할 영향 경고가 없습니다."))
         return 0
     if args.all:
         chosen = list(view.warnings)
     else:
         if not args.ids:
-            raise Fail("확인할 영역 id를 주거나 --all을 쓰세요.")
+            raise Fail(_("확인할 영역 id를 주거나 --all을 쓰세요."))
         symbols = {w.symbol for w in view.warnings}
         keys = {pick_hunk(view.approved, t)[1].key for t in args.ids if t not in symbols}
         chosen = [w for w in view.warnings if w.hunk.key in keys or w.symbol in args.ids]
     for w in chosen:
         ctx.led.ack(ctx.sess.id, w.key)
-    out("영향 경고 %d개 확인 · 남은 것 %d개" % (len(chosen), len(view.warnings) - len(chosen)))
+    out(_("영향 경고 %d개 확인 · 남은 것 %d개") % (len(chosen), len(view.warnings) - len(chosen)))
     return 0
 
 
@@ -426,7 +427,7 @@ def parse_target(ctx: Ctx, view: core.View, target: str):
             line = max(1, h.new_start)
             return h.file, line, line
         if len(ms) > 1:
-            raise Fail("'%s'에 해당하는 영역이 여러 개입니다. 더 길게 입력하세요." % target)
+            raise Fail(_("'%s'에 해당하는 영역이 여러 개입니다. 더 길게 입력하세요.") % target)
     m = re.match(r"^(.+?)(?::(\d+)(?:-(\d+))?)?$", target)
     path = repo_path(ctx.repo, m.group(1))
     if m.group(2) is None:
@@ -434,7 +435,7 @@ def parse_target(ctx: Ctx, view: core.View, target: str):
     start = int(m.group(2))
     end = int(m.group(3)) if m.group(3) else start
     if end < start:
-        raise Fail("줄 범위가 올바르지 않습니다: %s" % target)
+        raise Fail(_("줄 범위가 올바르지 않습니다: %s") % target)
     return path, start, end
 
 
@@ -445,9 +446,9 @@ def cmd_note(args) -> int:
     file, start, end = parse_target(ctx, view, args.target)
     cur = ctx.led.rounds(ctx.sess.id)[-1]
     if file is not None and not ctx.repo.has_file(cur.commit, file):
-        out(col("33", "⚠ %s은(는) 최신 스냅샷에 없는 파일입니다." % file))
+        out(col("33", _("⚠ %s은(는) 최신 스냅샷에 없는 파일입니다.") % file))
     f = ctx.led.add_finding(ctx.sess.id, file, start, end, view.round_n, " ".join(args.message), args.check)
-    out("%s 등록 · %s" % (f.fid, f.loc()))
+    out(_("%s 등록 · %s") % (f.fid, f.loc()))
     stale_warning(view)
     return 0
 
@@ -458,14 +459,14 @@ def cmd_findings(args) -> int:
     by_id = {fv.finding.id: fv for fv in view.findings}
     allf = ctx.led.findings(ctx.sess.id)
     if not allf:
-        out("등록된 지적이 없습니다.")
+        out(_("등록된 지적이 없습니다."))
     for f in allf:
         fv = by_id.get(f.id)
-        text = fv.text if fv else "제외"
+        text = fv.text if fv else _("제외")
         out("%s  %s  %s  %s%s" % (pad(f.fid, 4), pad(text, 22), pad(f.loc(), 24), first_line(f.message),
-                                  " [자동]" if f.source == "auto" else ""))
+                                  _(" [자동]") if f.source == "auto" else ""))
         if f.check_cmd:
-            out(col("2", "        확인 명령: %s" % f.check_cmd))
+            out(col("2", _("        확인 명령: %s") % f.check_cmd))
     return 0
 
 
@@ -489,12 +490,12 @@ def cmd_check(args) -> int:
     stale_warning(view)
     results = core.run_checks(ctx.repo, ctx.led, ctx.sess)
     if not results:
-        out("확인 명령이 붙은 지적이 없습니다. `recheck note <위치> <내용> --check '<명령>'`으로 붙일 수 있습니다.")
+        out(_("확인 명령이 붙은 지적이 없습니다. `recheck note <위치> <내용> --check '<명령>'`으로 붙일 수 있습니다."))
         return 0
     failed = 0
     for f, ok, change in results:
-        extra = {"resolved": " → 해결 처리", "reopened": " → 다시 열림 (재발)"}.get(change, "")
-        mark = col("32", "통과") if ok else col("1;31", "실패")
+        extra = {"resolved": _(" → 해결 처리"), "reopened": _(" → 다시 열림 (재발)")}.get(change, "")
+        mark = col("32", _("통과")) if ok else col("1;31", _("실패"))
         out("%s  %s  %s%s" % (pad(f.fid, 4), mark, f.check_cmd, extra))
         failed += 0 if ok else 1
     return 1 if failed else 0
@@ -507,11 +508,11 @@ def cmd_prompt(args) -> int:
     skipped = [] if args.all else [fv.finding.fid for fv in view.open_findings if fv.judge == "resolved"]
     if skipped:
         ids = ", ".join(skipped)
-        sys.stderr.write("%s: AI가 해결로 봐서 요청문에서 뺐습니다. 확인 후 `recheck resolve %s`, "
-                         "그래도 넣으려면 `recheck prompt --all`.\n" % (ids, " ".join(skipped)))
+        sys.stderr.write(_("%s: AI가 해결로 봐서 요청문에서 뺐습니다. 확인 후 `recheck resolve %s`, "
+                         "그래도 넣으려면 `recheck prompt --all`.\n") % (ids, " ".join(skipped)))
     if not text:
         if not skipped:
-            sys.stderr.write("열린 지적이 없습니다.\n")
+            sys.stderr.write(_("열린 지적이 없습니다.\n"))
         return 0
     sys.stdout.write(clean(text))
     return 0
@@ -523,7 +524,7 @@ def cmd_end(args) -> int:
     if not args.keep_refs:
         ctx.repo.delete_refs(ctx.sess.id)
     ctx.led.end_session(ctx.sess.id)
-    out("세션 %s 종료 · 회차 %d · 미검토 %d개 영역 · 열린 지적 %d개" % (
+    out(_("세션 %s 종료 · 회차 %d · 미검토 %d개 영역 · 열린 지적 %d개") % (
         ctx.sess.id, view.round_n, len(view.items), len(view.open_findings)))
     return 0
 
@@ -531,30 +532,30 @@ def cmd_end(args) -> int:
 def cmd_extract(args) -> int:
     ctx = open_ctx()
     if not ctx.led.rounds(ctx.sess.id):
-        raise Fail("아직 기록된 회차가 없습니다. 지적은 변경이 기록된 뒤에 추출할 수 있습니다.")
+        raise Fail(_("아직 기록된 회차가 없습니다. 지적은 변경이 기록된 뒤에 추출할 수 있습니다."))
     if args.pending or not args.text:
         results = review.process_inbox(ctx.repo, ctx.led, ctx.sess)
         if not results:
-            out("처리할 메시지가 없습니다. 직접 넣으려면 `recheck extract \"메시지\"`.")
+            out(_("처리할 메시지가 없습니다. 직접 넣으려면 `recheck extract \"메시지\"`."))
             return 0
         failed = 0
         for m, found, err in results:
             if found is None:
                 failed += 1
-                out("메시지 #%d  %s" % (m.id, col("1;31", "실패: " + err)))
+                out(_("메시지 #%d  %s") % (m.id, col("1;31", _("실패: ") + err)))
                 continue
-            out("메시지 #%d  %s" % (m.id, first_line(m.text, 60)))
+            out(_("메시지 #%d  %s") % (m.id, first_line(m.text, 60)))
             for f in found:
-                out("  %s 등록 · %s · %s" % (f.fid, f.loc(), first_line(f.message)))
+                out(_("  %s 등록 · %s · %s") % (f.fid, f.loc(), first_line(f.message)))
             if not found:
-                out(col("2", "  지적 없음"))
+                out(col("2", _("  지적 없음")))
         return 1 if failed else 0
     text = sys.stdin.read() if args.text == ["-"] else " ".join(args.text)
     found = review.extract_findings(ctx.repo, ctx.led, ctx.sess, text)
     for f in found:
-        out("%s 등록 · %s · %s" % (f.fid, f.loc(), first_line(f.message)))
+        out(_("%s 등록 · %s · %s") % (f.fid, f.loc(), first_line(f.message)))
     if not found:
-        out("지적 없음")
+        out(_("지적 없음"))
     return 0
 
 
@@ -563,16 +564,16 @@ def cmd_judge(args) -> int:
     ids = {pick_finding(ctx, t).id for t in args.ids} or None
     judged = review.judge_findings(ctx.repo, ctx.led, ctx.sess, ids, force=args.force or bool(ids))
     if not judged:
-        out("판정할 지적이 없습니다. 열린 지적이 없거나, 이번 회차에 이미 판정했거나, "
-            "이번 회차에 새로 등록된 지적입니다. (다시 하려면 --force)")
+        out(_("판정할 지적이 없습니다. 열린 지적이 없거나, 이번 회차에 이미 판정했거나, "
+            "이번 회차에 새로 등록된 지적입니다. (다시 하려면 --force)"))
         return 0
     for f in judged:
-        label = core.JUDGE_LABEL.get(f.judge_verdict or "", f.judge_verdict or "")
+        label = core.judge_label(f.judge_verdict or "")
         color = {"resolved": "32", "not_resolved": "1;31"}.get(f.judge_verdict or "", "33")
         out("%s  %s  %s  %s" % (pad(f.fid, 4), col(color, pad(label, 10)), pad(f.loc(), 24), first_line(f.message)))
         out(col("2", "      " + (f.judge_reason or "")))
     out()
-    out("판정은 참고용입니다. 확인한 뒤 `recheck resolve F번호`로 확정하세요.")
+    out(_("판정은 참고용입니다. 확인한 뒤 `recheck resolve F번호`로 확정하세요."))
     return 0
 
 
@@ -581,20 +582,20 @@ def cmd_config(args) -> int:
     cfg = ctx.led.config()
     if args.key is None:
         for k in CONFIG_DEFAULTS:
-            out("%s = %s" % (pad(k, 6), cfg[k] or "(없음)"))
+            out("%s = %s" % (pad(k, 6), cfg[k] or _("(없음)")))
         try:
-            out(col("2", "실제로 쓰는 LLM 경로: %s" % llm.pick_backend(cfg)))
+            out(col("2", _("실제로 쓰는 LLM 경로: %s") % llm.pick_backend(cfg)))
         except llm.LLMUnavailable as e:
             out(col("33", str(e)))
         return 0
     if args.key not in CONFIG_DEFAULTS:
-        raise Fail("알 수 없는 설정: %s (%s 중 하나)" % (args.key, ", ".join(CONFIG_DEFAULTS)))
+        raise Fail(_("알 수 없는 설정: %s (%s 중 하나)") % (args.key, ", ".join(CONFIG_DEFAULTS)))
     if args.value is None:
         out(cfg[args.key])
         return 0
     allowed = {"llm": ("auto", "api", "cli", "cmd"), "auto": ("on", "off")}.get(args.key)
     if allowed and args.value not in allowed:
-        raise Fail("%s 값은 %s 중 하나여야 합니다." % (args.key, ", ".join(allowed)))
+        raise Fail(_("%s 값은 %s 중 하나여야 합니다.") % (args.key, ", ".join(allowed)))
     ctx.led.set_config(args.key, args.value)
     out("%s = %s" % (args.key, args.value))
     return 0
@@ -604,10 +605,10 @@ def cmd_inbox(args) -> int:
     ctx = open_ctx()
     msgs = ctx.led.messages(ctx.sess.id)
     if not msgs:
-        out("받은 메시지가 없습니다. (hook이 설치되어 있고 회차가 1 이상일 때부터 쌓입니다)")
-    label = {"pending": "대기", "working": "처리 중", "done": "완료", "error": "오류"}
+        out(_("받은 메시지가 없습니다. (hook이 설치되어 있고 회차가 1 이상일 때부터 쌓입니다)"))
+    label = {"pending": _("대기"), "working": _("처리 중"), "done": _("완료"), "error": _("오류")}
     for m in msgs:
-        out("#%d  회차 %d  %s  %s  %s" % (
+        out(_("#%d  회차 %d  %s  %s  %s") % (
             m.id, m.round, pad(label.get(m.status, m.status), 8),
             pad(first_line(m.result or "", 30), 30), first_line(m.text, 50)))
     return 0
@@ -671,9 +672,9 @@ def hook_stop() -> None:
         spawn_worker(ctx.repo, "all")
     if r is not None:
         view = core.compute_view(ctx.repo, ctx.led, ctx.sess, check_stale=False, with_impact=False)
-        msg = "recheck 회차 %d 기록 · %s" % (r.n, brief(view))
+        msg = _("recheck 회차 %d 기록 · %s") % (r.n, brief(view))
         if working and view.open_findings:
-            msg += " · 지적 판정 중"
+            msg += _(" · 지적 판정 중")
         sys.stdout.write(json.dumps({"systemMessage": msg}, ensure_ascii=False) + "\n")
 
 
@@ -735,9 +736,9 @@ def cmd_hook(args) -> int:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
-        out("hook 설치 (%s): %s" % (", ".join(added), rel))
+        out(_("hook 설치 (%s): %s") % (", ".join(added), rel))
     else:
-        out("이미 설치되어 있습니다: %s" % rel)
+        out(_("이미 설치되어 있습니다: %s") % rel)
     # 설정 파일이 검토 대상 변경으로 잡히지 않도록 이 저장소에서만 무시한다.
     # (추적되지 않고 아직 무시되지도 않은 경우에만 `??`로 나온다.)
     probe = ctx.repo.git(["status", "--porcelain", "--", rel]).strip()
@@ -748,122 +749,137 @@ def cmd_hook(args) -> int:
         os.makedirs(os.path.dirname(exclude), exist_ok=True)
         with open(exclude, "a", encoding="utf-8") as fh:
             fh.write("\n%s\n" % rel)
-        out(".git/info/exclude에 %s 추가 (이 저장소에서만 무시)" % rel)
+        out(_(".git/info/exclude에 %s 추가 (이 저장소에서만 무시)") % rel)
     cfg = ctx.led.config()
     if cfg.get("auto") == "on":
         try:
-            out("자동 추출·판정 켜짐 (LLM 경로: %s, 모델: %s). 끄려면 `recheck config auto off`." % (
+            out(_("자동 추출·판정 켜짐 (LLM 경로: %s, 모델: %s). 끄려면 `recheck config auto off`.") % (
                 llm.pick_backend(cfg), llm.settings(cfg)["model"]))
         except llm.LLMUnavailable:
-            out("LLM이 준비되지 않아 자동 추출·판정은 동작하지 않습니다. `recheck config`로 확인하세요.")
+            out(_("LLM이 준비되지 않아 자동 추출·판정은 동작하지 않습니다. `recheck config`로 확인하세요."))
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="recheck", description="AI 코딩 에이전트 결과물의 재반복 점검 도구")
-    p.add_argument("-C", dest="chdir", metavar="경로", help="이 폴더의 저장소에서 실행")
-    sub = p.add_subparsers(dest="cmd", metavar="명령")
+    p = argparse.ArgumentParser(prog="recheck", description=_("AI 코딩 에이전트 결과물의 재반복 점검 도구"))
+    p.add_argument("-C", dest="chdir", metavar=_("경로"), help=_("이 폴더의 저장소에서 실행"))
+    p.add_argument("--lang", choices=i18n.LANGS, help=_("표시 언어 (기본: 환경에 맞춤)"))
+    sub = p.add_subparsers(dest="cmd", metavar=_("명령"))
 
-    s = sub.add_parser("start", help="검토 세션 시작")
-    s.add_argument("--base", help="비교 기준 커밋 (기본: HEAD)")
-    s.add_argument("--scope", action="append", help="작업 범위 경로/패턴 (여러 번 지정 가능)")
-    s.add_argument("--goal", help="작업 목표 메모")
-    s.add_argument("--force", action="store_true", help="진행 중인 세션을 끝내고 새로 시작")
+    s = sub.add_parser("start", help=_("검토 세션 시작"))
+    s.add_argument("--base", help=_("비교 기준 커밋 (기본: HEAD)"))
+    s.add_argument("--scope", action="append", help=_("작업 범위 경로/패턴 (여러 번 지정 가능)"))
+    s.add_argument("--goal", help=_("작업 목표 메모"))
+    s.add_argument("--force", action="store_true", help=_("진행 중인 세션을 끝내고 새로 시작"))
     s.set_defaults(fn=cmd_start)
 
-    s = sub.add_parser("snap", help="현재 작업 트리를 새 회차로 기록")
-    s.add_argument("--check", action="store_true", help="기록 후 확인 명령도 실행")
+    s = sub.add_parser("snap", help=_("현재 작업 트리를 새 회차로 기록"))
+    s.add_argument("--check", action="store_true", help=_("기록 후 확인 명령도 실행"))
     s.set_defaults(fn=cmd_snap)
 
-    s = sub.add_parser("status", help="이번 회차에 봐야 할 것 보기 (기본 명령)")
-    s.add_argument("--all", action="store_true", help="승인된 영역도 표시")
-    s.add_argument("--json", action="store_true", help="JSON으로 출력")
+    s = sub.add_parser("status", help=_("이번 회차에 봐야 할 것 보기 (기본 명령)"))
+    s.add_argument("--all", action="store_true", help=_("승인된 영역도 표시"))
+    s.add_argument("--json", action="store_true", help=_("JSON으로 출력"))
     s.set_defaults(fn=cmd_status)
 
-    s = sub.add_parser("show", help="영역 또는 지적의 내용 보기 (id 생략 시 전부)")
+    s = sub.add_parser("show", help=_("영역 또는 지적의 내용 보기 (id 생략 시 전부)"))
     s.add_argument("ids", nargs="*")
     s.set_defaults(fn=cmd_show)
 
-    s = sub.add_parser("ok", help="영역 승인")
+    s = sub.add_parser("ok", help=_("영역 승인"))
     s.add_argument("ids", nargs="*")
-    s.add_argument("--all", action="store_true", help="대기열 전체 승인")
-    s.add_argument("--file", help="해당 파일/폴더의 영역 전체 승인")
+    s.add_argument("--all", action="store_true", help=_("대기열 전체 승인"))
+    s.add_argument("--file", help=_("해당 파일/폴더의 영역 전체 승인"))
     s.set_defaults(fn=cmd_ok)
 
-    s = sub.add_parser("ack", help="영향 경고를 확인 처리")
-    s.add_argument("ids", nargs="*", help="경고가 붙은 영역 id, 또는 경고에 나온 이름")
-    s.add_argument("--all", action="store_true", help="경고 전부")
+    s = sub.add_parser("ack", help=_("영향 경고를 확인 처리"))
+    s.add_argument("ids", nargs="*", help=_("경고가 붙은 영역 id, 또는 경고에 나온 이름"))
+    s.add_argument("--all", action="store_true", help=_("경고 전부"))
     s.set_defaults(fn=cmd_ack)
 
-    s = sub.add_parser("ui", help="브라우저 검토 화면 열기")
-    s.add_argument("--port", type=int, default=8787, help="포트 (기본 8787, 사용 중이면 빈 포트)")
-    s.add_argument("--no-open", action="store_true", help="브라우저를 자동으로 열지 않음")
+    s = sub.add_parser("ui", help=_("브라우저 검토 화면 열기"))
+    s.add_argument("--port", type=int, default=8787, help=_("포트 (기본 8787, 사용 중이면 빈 포트)"))
+    s.add_argument("--no-open", action="store_true", help=_("브라우저를 자동으로 열지 않음"))
     s.set_defaults(fn=cmd_ui)
 
-    s = sub.add_parser("unok", help="승인 취소")
+    s = sub.add_parser("unok", help=_("승인 취소"))
     s.add_argument("ids", nargs="+")
     s.set_defaults(fn=cmd_unok)
 
-    s = sub.add_parser("note", help="지적 사항 등록")
-    s.add_argument("target", help="영역 id, 경로[:줄[-줄]], 또는 - (전체)")
+    s = sub.add_parser("note", help=_("지적 사항 등록"))
+    s.add_argument("target", help=_("영역 id, 경로[:줄[-줄]], 또는 - (전체)"))
     s.add_argument("message", nargs="+")
-    s.add_argument("--check", help="해결 여부를 판정할 명령 (종료 코드 0이면 해결)")
+    s.add_argument("--check", help=_("해결 여부를 판정할 명령 (종료 코드 0이면 해결)"))
     s.set_defaults(fn=cmd_note)
 
-    s = sub.add_parser("findings", help="지적 사항 전체 목록")
+    s = sub.add_parser("findings", help=_("지적 사항 전체 목록"))
     s.set_defaults(fn=cmd_findings)
 
     for name, status, label, helptext in (
-        ("resolve", "resolved", "해결 처리", "지적을 해결로 표시"),
-        ("reopen", "open", "다시 열림", "지적을 다시 열기"),
-        ("drop", "dropped", "제외", "지적을 목록에서 제외"),
+        ("resolve", "resolved", _("해결 처리"), _("지적을 해결로 표시")),
+        ("reopen", "open", _("다시 열림"), _("지적을 다시 열기")),
+        ("drop", "dropped", _("제외"), _("지적을 목록에서 제외")),
     ):
         s = sub.add_parser(name, help=helptext)
         s.add_argument("ids", nargs="+")
         s.set_defaults(fn=lambda a, st=status, lb=label: set_status(a, st, lb))
 
-    s = sub.add_parser("check", help="지적에 붙은 확인 명령 실행")
+    s = sub.add_parser("check", help=_("지적에 붙은 확인 명령 실행"))
     s.set_defaults(fn=cmd_check)
 
-    s = sub.add_parser("prompt", help="열린 지적으로 수정 요청문 출력")
-    s.add_argument("--all", action="store_true", help="AI가 해결로 본 지적도 포함")
+    s = sub.add_parser("prompt", help=_("열린 지적으로 수정 요청문 출력"))
+    s.add_argument("--all", action="store_true", help=_("AI가 해결로 본 지적도 포함"))
     s.set_defaults(fn=cmd_prompt)
 
-    s = sub.add_parser("end", help="세션 종료")
-    s.add_argument("--keep-refs", action="store_true", help="스냅샷 ref를 지우지 않음")
+    s = sub.add_parser("end", help=_("세션 종료"))
+    s.add_argument("--keep-refs", action="store_true", help=_("스냅샷 ref를 지우지 않음"))
     s.set_defaults(fn=cmd_end)
 
-    s = sub.add_parser("extract", help="메시지에서 지적을 자동 추출 (LLM)")
-    s.add_argument("text", nargs="*", help="메시지 본문. - 는 표준 입력. 생략하면 hook이 쌓아 둔 메시지를 처리")
-    s.add_argument("--pending", action="store_true", help="hook이 쌓아 둔 메시지를 처리")
+    s = sub.add_parser("extract", help=_("메시지에서 지적을 자동 추출 (LLM)"))
+    s.add_argument("text", nargs="*", help=_("메시지 본문. - 는 표준 입력. 생략하면 hook이 쌓아 둔 메시지를 처리"))
+    s.add_argument("--pending", action="store_true", help=_("hook이 쌓아 둔 메시지를 처리"))
     s.set_defaults(fn=cmd_extract)
 
-    s = sub.add_parser("judge", help="열린 지적이 해결됐는지 별도 모델로 판정 (LLM)")
-    s.add_argument("ids", nargs="*", help="지적 번호. 생략하면 열린 지적 전부")
-    s.add_argument("--force", action="store_true", help="이번 회차에 이미 판정한 것도 다시")
+    s = sub.add_parser("judge", help=_("열린 지적이 해결됐는지 별도 모델로 판정 (LLM)"))
+    s.add_argument("ids", nargs="*", help=_("지적 번호. 생략하면 열린 지적 전부"))
+    s.add_argument("--force", action="store_true", help=_("이번 회차에 이미 판정한 것도 다시"))
     s.set_defaults(fn=cmd_judge)
 
-    s = sub.add_parser("config", help="설정 보기/바꾸기 (llm, model, cmd, auto)")
+    s = sub.add_parser("config", help=_("설정 보기/바꾸기 (llm, model, cmd, auto)"))
     s.add_argument("key", nargs="?")
     s.add_argument("value", nargs="?")
     s.set_defaults(fn=cmd_config)
 
-    s = sub.add_parser("inbox", help="hook이 받은 메시지와 처리 상태")
+    s = sub.add_parser("inbox", help=_("hook이 받은 메시지와 처리 상태"))
     s.set_defaults(fn=cmd_inbox)
 
     s = sub.add_parser("work")  # 내부용: help를 주지 않아 목록에 나오지 않는다
     s.add_argument("mode", choices=["extract", "all"])
     s.set_defaults(fn=cmd_work)
 
-    s = sub.add_parser("hook", help="Claude Code hook 연동")
+    s = sub.add_parser("hook", help=_("Claude Code hook 연동"))
     s.add_argument("action", choices=["stop", "prompt", "install", "print"])
     s.set_defaults(fn=cmd_hook)
     return p
 
 
+def global_options(argv: List[str]) -> Tuple[Optional[str], bool]:
+    """명령 앞에 놓인 옵션을 훑어 (고른 언어, 명령이 있는지)를 돌려준다."""
+    lang, i = None, 0
+    while i < len(argv) and argv[i].startswith("-"):
+        if argv[i] == "--lang" and i + 1 < len(argv):
+            lang = argv[i + 1]
+        elif argv[i].startswith("--lang="):
+            lang = argv[i].split("=", 1)[1]
+        i += 2 if argv[i] in ("-C", "--lang") else 1
+    return lang, i < len(argv)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or (len(argv) == 2 and argv[0] == "-C"):
+    lang, has_command = global_options(argv)
+    i18n.set_lang(lang)  # 도움말도 고른 언어로 나오도록 parser를 만들기 전에 정한다
+    if not has_command and not any(a in ("-h", "--help") for a in argv):
         argv = argv + ["status"]
     args = build_parser().parse_args(argv)
     if not getattr(args, "fn", None):
@@ -874,7 +890,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             os.chdir(args.chdir)
         return args.fn(args)
     except (Fail, GitError, llm.LLMError) as e:
-        sys.stderr.write("오류: %s\n" % e)
+        sys.stderr.write(_("오류: %s\n") % e)
         return 1
     except BrokenPipeError:
         return 0

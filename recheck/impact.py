@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
 from .gitio import Hunk, Interval, Repo, by_file, touches
+from .i18n import _
 from .ledger import Round
 
 IDENT_RE = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
@@ -110,8 +111,8 @@ class Warning:
 
     def text(self) -> str:
         if self.kind == "dep":
-            return "의존 대상 변경: `%s`의 정의(%s)가 승인 이후 바뀜" % (self.symbol, self.where())
-        return "호출부 변경: `%s`을(를) 쓰는 %s이(가) 승인 이후 바뀜" % (self.symbol, self.where())
+            return _("의존 대상 변경: `%s`의 정의(%s)가 승인 이후 바뀜") % (self.symbol, self.where())
+        return _("호출부 변경: `%s`을(를) 쓰는 %s이(가) 승인 이후 바뀜") % (self.symbol, self.where())
 
 
 @dataclass
@@ -354,7 +355,7 @@ def analyze(repo: Repo, rounds: List[Round], approvals: Dict[str, int],
         return []
     inters = {r: [ih for ih in repo.diff(rounds[r - 1].commit, cur.commit) if ih.kind == "text"]
               for r in groups}
-    repo.prefetch(cur.commit, [h.file for hs in groups.values() for _, h in hs]
+    repo.prefetch(cur.commit, [h.file for hs in groups.values() for _hid, h in hs]
                   + [ih.file for hs in inters.values() for ih in hs if not ih.deleted_file])
 
     warnings: List[Warning] = []

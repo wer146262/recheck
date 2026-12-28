@@ -16,8 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
-from . import core, impact, llm, review
+from . import core, i18n, impact, llm, review
 from .gitio import GitError, Hunk, Repo, touches
+from .i18n import _
 from .ledger import Ledger, Round, Session
 
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -48,18 +49,20 @@ class App:
     def open(self) -> Tuple[Repo, Ledger, Session]:
         repo = Repo.discover(self.root)
         if repo is None:
-            raise ApiError(500, "git 저장소를 찾을 수 없습니다.")
+            raise ApiError(500, _("git 저장소를 찾을 수 없습니다."))
         led = Ledger(repo.state_dir())
         sess = led.active()
         if sess is None:
             led.close()
-            raise ApiError(409, "진행 중인 세션이 없습니다. 터미널에서 `recheck start`를 실행하세요.")
+            raise ApiError(409, _("진행 중인 세션이 없습니다. 터미널에서 `recheck start`를 실행하세요."))
         return repo, led, sess
 
     def page(self) -> bytes:
         with open(os.path.join(PKG_DIR, "ui.html"), encoding="utf-8") as fh:
             html = fh.read()
-        return html.replace("__TOKEN__", self.token).replace("__NONCE__", self.nonce).encode("utf-8")
+        table = json.dumps(i18n.ui_table(), ensure_ascii=False).replace("</", "<\\/")
+        return (html.replace("__TOKEN__", self.token).replace("__NONCE__", self.nonce)
+                .replace("__LANG__", i18n.lang()).replace("__I18N__", table).encode("utf-8"))
 
     def rev(self) -> dict:
         """화면이 다시 그려야 하는지 싸게 판단하기 위한 값 (장부가 바뀌면 달라진다)."""
@@ -104,7 +107,7 @@ class App:
             rev = rounds[-1].commit if rounds else sess.base
             cache: Dict[str, List[str]] = {}
             repo.prefetch(rev, [it.hunk.file for it in view.items if not it.hunk.deleted_file]
-                          + [h.file for _, h in view.approved if not h.deleted_file])
+                          + [h.file for _hid, h in view.approved if not h.deleted_file])
             def noted(h: Hunk) -> List[str]:
                 """이 영역에 걸친 열린 지적 (대응 여부와 상관없이 화면에 붙여 보여 준다)."""
                 out = []
@@ -184,7 +187,7 @@ class App:
     # ----- 동작 -----
     def act(self, name: str, body: dict) -> dict:
         if name not in ("snap", "judge", "ok", "unok", "ack", "note", "finding"):
-            raise ApiError(404, "알 수 없는 요청입니다.")
+            raise ApiError(404, _("알 수 없는 요청입니다."))
         repo, led, sess = self.open()
         try:
             if name == "snap":
@@ -199,10 +202,10 @@ class App:
 
             view = core.compute_view(repo, led, sess, check_stale=False, with_impact=name == "ack")
             if view.round_n == 0:
-                raise ApiError(409, "아직 기록된 회차가 없습니다.")
+                raise ApiError(409, _("아직 기록된 회차가 없습니다."))
             keys = body.get("keys") or []
             if not isinstance(keys, list):
-                raise ApiError(400, "keys는 목록이어야 합니다.")
+                raise ApiError(400, _("keys는 목록이어야 합니다."))
             if name == "ok":
                 pool = {it.hunk.key: it.hunk for it in view.items}
                 done = [k for k in keys if k in pool]
@@ -210,7 +213,7 @@ class App:
                     led.approve(sess.id, k, view.round_n, pool[k].file)
                 return {"approved": len(done)}
             if name == "unok":
-                pool = {h.key for _, h in view.approved}
+                pool = {h.key for _hid, h in view.approved}
                 done = [k for k in keys if k in pool]
                 for k in done:
                     led.unapprove(sess.id, k)
@@ -224,14 +227,14 @@ class App:
             if name == "note":
                 message = str(body.get("message") or "").strip()
                 if not message:
-                    raise ApiError(400, "지적 내용을 적어 주세요.")
+                    raise ApiError(400, _("지적 내용을 적어 주세요."))
                 file = start = end = None
                 key = body.get("key")
                 if key:
                     pool = {it.hunk.key: it.hunk for it in view.items}
-                    pool.update({h.key: h for _, h in view.approved})
+                    pool.update({h.key: h for _hid, h in view.approved})
                     if key not in pool:
-                        raise ApiError(404, "그 영역은 지금 회차에 없습니다. 화면을 새로 고치세요.")
+                        raise ApiError(404, _("그 영역은 지금 회차에 없습니다. 화면을 새로 고치세요."))
                     h = pool[key]
                     file = h.file
                     if h.kind == "text":
@@ -243,17 +246,17 @@ class App:
                 action = body.get("action")
                 status = {"resolve": "resolved", "reopen": "open", "drop": "dropped"}.get(action)
                 if status is None:
-                    raise ApiError(400, "알 수 없는 동작입니다.")
+                    raise ApiError(400, _("알 수 없는 동작입니다."))
                 f = next((x for x in led.findings(sess.id) if x.fid == body.get("id")), None)
                 if f is None:
-                    raise ApiError(404, "지적을 찾을 수 없습니다.")
+                    raise ApiError(404, _("지적을 찾을 수 없습니다."))
                 f.status = status
                 f.resolved_by = "user" if status == "resolved" else None
                 if status == "open":
                     f.reopened_round = view.round_n
                 led.save_finding(sess.id, f)
                 return {"finding": f.fid, "status": status}
-            raise ApiError(404, "알 수 없는 요청입니다.")
+            raise ApiError(404, _("알 수 없는 요청입니다."))
         finally:
             led.close()
 
@@ -284,10 +287,10 @@ def make_handler(app: App):
             host = self.headers.get("Host", "")
             name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
             if name not in LOCAL_HOSTS:
-                self._json(403, {"error": "이 주소로는 접속할 수 없습니다."})
+                self._json(403, {"error": _("이 주소로는 접속할 수 없습니다.")})
                 return False
             if api and not secrets.compare_digest(self.headers.get("X-Recheck-Token", ""), app.token):
-                self._json(403, {"error": "토큰이 맞지 않습니다. 페이지를 새로 고치세요."})
+                self._json(403, {"error": _("토큰이 맞지 않습니다. 페이지를 새로 고치세요.")})
                 return False
             return True
 
@@ -299,7 +302,7 @@ def make_handler(app: App):
             except GitError as e:
                 self._json(500, {"error": str(e)})
             except Exception as e:  # noqa: BLE001
-                self._json(500, {"error": "내부 오류: %s" % e})
+                self._json(500, {"error": _("내부 오류: %s") % e})
 
         def do_GET(self):  # noqa: N802
             url = urlparse(self.path)
@@ -312,7 +315,7 @@ def make_handler(app: App):
                            {"Content-Security-Policy": csp, "Referrer-Policy": "no-referrer"})
                 return
             if not url.path.startswith("/api/"):
-                self._json(404, {"error": "없는 주소입니다."})
+                self._json(404, {"error": _("없는 주소입니다.")})
                 return
             if not self._guard(api=True):
                 return
@@ -326,12 +329,12 @@ def make_handler(app: App):
                 with app.lock:
                     self._run(lambda: app.prompt(include))
             else:
-                self._json(404, {"error": "없는 주소입니다."})
+                self._json(404, {"error": _("없는 주소입니다.")})
 
         def do_POST(self):  # noqa: N802
             url = urlparse(self.path)
             if not url.path.startswith("/api/"):
-                self._json(404, {"error": "없는 주소입니다."})
+                self._json(404, {"error": _("없는 주소입니다.")})
                 return
             if not self._guard(api=True):
                 return
@@ -340,14 +343,14 @@ def make_handler(app: App):
             except ValueError:
                 length = -1
             if length < 0 or length > MAX_BODY:
-                self._json(413, {"error": "요청이 너무 큽니다."})
+                self._json(413, {"error": _("요청이 너무 큽니다.")})
                 return
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
             except ValueError:
                 body = None
             if not isinstance(body, dict):
-                self._json(400, {"error": "요청 본문이 JSON 객체가 아닙니다."})
+                self._json(400, {"error": _("요청 본문이 JSON 객체가 아닙니다.")})
                 return
             name = url.path[len("/api/"):]
             with app.lock:
@@ -367,9 +370,9 @@ def make_server(root: str, port: int = 0) -> Tuple[ThreadingHTTPServer, App]:
 
 
 def serve(root: str, port: int = 8787, open_browser: bool = True) -> int:
-    httpd, _ = make_server(root, port)
+    httpd, _app = make_server(root, port)
     url = "http://127.0.0.1:%d/" % httpd.server_address[1]
-    print("검토 화면: %s  (끝내려면 Ctrl+C)" % url, flush=True)
+    print(_("검토 화면: %s  (끝내려면 Ctrl+C)") % url, flush=True)
     if open_browser:
         webbrowser.open(url)
     try:

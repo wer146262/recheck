@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .i18n import _
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS session(
   id TEXT PRIMARY KEY, base TEXT NOT NULL, base_label TEXT, scope TEXT, goal TEXT,
@@ -109,7 +111,7 @@ class Finding:
 
     def loc(self) -> str:
         if self.file is None:
-            return "(전체)"
+            return _("(전체)")
         if self.start is None:
             return self.file
         if self.end is None or self.end == self.start:
