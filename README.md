@@ -17,11 +17,29 @@ Python 3.9 이상과 git만 있으면 됩니다. LLM 기능을 쓰지 않으면 
 
 ## 설치
 
-`bin/recheck`를 바로 실행하면 됩니다. 어디서든 쓰려면 셸 설정에 별칭을 추가하세요.
+[pipx](https://pipx.pypa.io)가 있으면 한 줄로 설치됩니다.
 
 ```bash
-alias recheck='"/이 폴더의 절대 경로/bin/recheck"'
+pipx install git+https://github.com/wer146262/recheck
 ```
+
+pipx가 없으면 pip으로도 됩니다. 이 경우 `recheck` 명령이 놓이는 폴더가 PATH에 있어야 합니다.
+
+```bash
+python3 -m pip install --user git+https://github.com/wer146262/recheck
+```
+
+설치 없이 받아서 바로 쓸 수도 있습니다. 저장소를 받은 뒤 `bin/recheck`를 PATH에 있는 폴더로 연결합니다.
+
+```bash
+git clone https://github.com/wer146262/recheck ~/.local/share/recheck
+```
+
+```bash
+ln -s ~/.local/share/recheck/bin/recheck ~/.local/bin/recheck
+```
+
+설치가 됐는지는 `recheck --help`로 확인합니다. 새 버전은 `pipx upgrade recheck` 또는 `git -C ~/.local/share/recheck pull`로 받습니다.
 
 ## 사용 흐름
 
@@ -211,3 +229,9 @@ recheck hook install
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+## 의견과 라이선스
+
+써 보고 도움이 됐다면 저장소에 Star를 눌러 주세요. 불편한 점이나 잘못된 동작은 [Issues](https://github.com/wer146262/recheck/issues)에 남겨 주시면 됩니다.
+
+MIT 라이선스입니다. 전문은 [LICENSE](LICENSE)에 있습니다.
