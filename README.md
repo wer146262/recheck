@@ -1,37 +1,39 @@
-[English](README.en.md) | 한국어
+English | [한국어](README.ko.md)
 
 # recheck
 
-AI 코딩 에이전트의 결과물을 **여러 번 다시 점검할 때**, 이미 확인한 부분은 숨기고 달라진 부분만 보여주는 도구입니다.
+When you review an AI coding agent's work **over and over**, recheck hides the parts you have already checked and shows only what changed since.
 
-- 승인한 변경은 내용이 그대로인 한 다시 보이지 않습니다.
-- 승인한 곳이 다시 바뀌면 "승인 무효"로 맨 위에 올라옵니다.
-- 지적한 곳의 코드가 그대로면 "그대로"로 표시됩니다.
-- 요청하지 않은 파일이 바뀌면 따로 표시됩니다.
+> **Note:** the command output and the review screen are in Korean for now. The tables below give each Korean label next to its meaning.
 
-- 에이전트에게 보낸 메시지에서 지적을 자동으로 뽑아 장부에 넣습니다. (LLM 필요)
-- 지적이 실제로 해결됐는지 별도 모델이 코드만 보고 판정합니다. (LLM 필요)
+- A change you approved stays hidden as long as its content is the same.
+- If an approved place changes again, it comes back to the top as "approval invalidated".
+- If the code at a place you flagged has not changed, the finding is marked "unchanged".
+- Changes to files you did not ask for are marked separately.
 
-- 승인한 코드는 그대로인데 그 코드가 부르는 함수나 그 코드를 부르는 곳이 바뀌면 "영향 경고"로 알립니다.
-- 터미널 대신 브라우저 화면(`recheck ui`)에서 같은 일을 할 수 있습니다.
+- Findings are pulled automatically from the messages you send to the agent and added to the ledger. (Needs an LLM.)
+- A separate model reads only the code and judges whether each finding was really fixed. (Needs an LLM.)
 
-Python 3.9 이상과 git만 있으면 됩니다. LLM 기능을 쓰지 않으면 추가 설치가 없습니다.
+- If approved code is unchanged but a function it calls, or a place that calls it, has changed, you get an "impact warning".
+- Everything can be done in a browser screen (`recheck ui`) instead of the terminal.
 
-## 설치
+All you need is Python 3.9 or later and git. Without the LLM features there is nothing else to install.
 
-[pipx](https://pipx.pypa.io)가 있으면 한 줄로 설치됩니다.
+## Install
+
+With [pipx](https://pipx.pypa.io) it is one line.
 
 ```bash
 pipx install git+https://github.com/wer146262/recheck
 ```
 
-pipx가 없으면 pip으로도 됩니다. 이 경우 `recheck` 명령이 놓이는 폴더가 PATH에 있어야 합니다.
+Without pipx, pip works too. The folder where pip puts the `recheck` command must be on your PATH.
 
 ```bash
 python3 -m pip install --user git+https://github.com/wer146262/recheck
 ```
 
-설치 없이 받아서 바로 쓸 수도 있습니다. 저장소를 받은 뒤 `bin/recheck`를 PATH에 있는 폴더로 연결합니다.
+You can also use it without installing. Clone the repository, then link `bin/recheck` into a folder on your PATH.
 
 ```bash
 git clone https://github.com/wer146262/recheck ~/.local/share/recheck
@@ -41,73 +43,75 @@ git clone https://github.com/wer146262/recheck ~/.local/share/recheck
 ln -s ~/.local/share/recheck/bin/recheck ~/.local/bin/recheck
 ```
 
-설치가 됐는지는 `recheck --help`로 확인합니다. 새 버전은 `pipx upgrade recheck` 또는 `git -C ~/.local/share/recheck pull`로 받습니다.
+Run `recheck --help` to check the install. To update, run `pipx upgrade recheck` or `git -C ~/.local/share/recheck pull`.
 
-## 사용 흐름
+## Workflow
 
 ```bash
-recheck start --goal "토큰 검증 수정"   # 세션 시작 (기준: HEAD)
-# ... 에이전트가 작업 ...
-recheck snap                             # 1회차 기록 (hook을 쓰면 자동)
-recheck                                  # 봐야 할 것 보기
-recheck show                             # 변경 내용 읽기
-recheck ok 4b56a 5fa0b                   # 확인한 영역 승인
-recheck note c6e1c "만료 시간 검사 누락"  # 지적 등록
-recheck prompt | pbcopy                  # 수정 요청문을 복사해 에이전트에게 전달
-# ... 에이전트가 수정 ...
-recheck snap                             # 2회차 기록
-recheck                                  # 달라진 것만 보임
+recheck start --goal "fix token check"   # start a session (base: HEAD)
+# ... the agent works ...
+recheck snap                             # record round 1 (automatic with the hook)
+recheck                                  # see what needs review
+recheck show                             # read the changes
+recheck ok 4b56a 5fa0b                   # approve the hunks you checked
+recheck note c6e1c "expiry is not checked"  # add a finding
+recheck prompt | pbcopy                  # copy the fix request and give it to the agent
+# ... the agent fixes ...
+recheck snap                             # record round 2
+recheck                                  # only what changed is shown
 ```
 
-볼 영역과 열린 지적이 모두 없어지면 "검토 완료"가 표시됩니다. `recheck end`로 세션을 끝냅니다.
+When no hunks and no open findings are left, recheck prints "검토 완료" (review complete). End the session with `recheck end`.
 
-## 명령
+## Commands
 
-| 명령 | 하는 일 |
+| Command | What it does |
 |---|---|
-| `start [--base 커밋] [--scope 경로]... [--goal 메모]` | 세션 시작. `--scope`를 주면 그 밖의 변경을 "범위 밖"으로 표시 |
-| `snap [--check]` | 현재 작업 트리를 새 회차로 기록 |
-| `status [--all] [--json]` | 이번 회차에 봐야 할 것 (인자 없이 `recheck`만 쳐도 됨) |
-| `ui [--port 번호] [--no-open]` | 브라우저 검토 화면 열기 |
-| `show [id...]` | 영역(또는 `F1` 같은 지적)의 내용. 생략하면 대기열 전부 |
-| `ok <id...>` / `ok --file 경로` / `ok --all` | 승인 |
-| `unok <id...>` | 승인 취소 (`status --all`에서 id 확인) |
-| `ack <id 또는 이름...>` / `ack --all` | 영향 경고를 확인 처리. 경고가 붙은 영역 id나 경고에 나온 이름(`ack withinStorage`)을 줌 |
-| `note <대상> <내용> [--check '명령']` | 지적 등록. 대상은 영역 id, `경로:줄-줄`, `경로`, 또는 `-`(전체) |
-| `findings` | 지적 전체 목록 |
-| `resolve` / `reopen` / `drop <F번호...>` | 지적을 해결 / 다시 열기 / 제외 |
-| `check` | 지적에 붙은 확인 명령 실행. 통과하면 해결, 해결됐던 것이 실패하면 다시 열림 |
-| `prompt [--all]` | 열린 지적으로 수정 요청문 출력. AI가 해결로 본 지적은 `--all`을 줘야 포함 |
-| `extract ["메시지"]` | 메시지에서 지적을 자동 추출. 생략하면 hook이 쌓아 둔 메시지를 처리 |
-| `judge [F번호...] [--force]` | 열린 지적이 해결됐는지 별도 모델로 판정 |
-| `inbox` | hook이 받은 메시지와 처리 상태 |
-| `config [키] [값]` | 설정 보기/바꾸기 (`llm`, `model`, `cmd`, `auto`) |
-| `end` | 세션 종료 (스냅샷 ref 삭제) |
-| `hook install` / `hook print` | Claude Code hook 설치 / 설정 내용만 출력 |
+| `start [--base COMMIT] [--scope PATH]... [--goal NOTE]` | Start a session. With `--scope`, changes outside those paths are marked "out of scope" |
+| `snap [--check]` | Record the current working tree as a new round |
+| `status [--all] [--json]` | What needs review this round (plain `recheck` does the same) |
+| `ui [--port N] [--no-open]` | Open the review screen in a browser |
+| `show [id...]` | Show hunks, or findings such as `F1`. With no id, show the whole queue |
+| `ok <id...>` / `ok --file PATH` / `ok --all` | Approve |
+| `unok <id...>` | Undo an approval (find ids with `status --all`) |
+| `ack <id or name...>` / `ack --all` | Mark impact warnings as checked. Give the id of a hunk that has a warning, or a name shown in the warning (`ack withinStorage`) |
+| `note <target> <text> [--check 'COMMAND']` | Add a finding. The target is a hunk id, `path:line-line`, `path`, or `-` (the whole change) |
+| `findings` | List all findings |
+| `resolve` / `reopen` / `drop <F number...>` | Resolve, reopen or remove findings |
+| `check` | Run the check commands attached to findings. A pass resolves the finding; a resolved finding that fails is reopened |
+| `prompt [--all]` | Print a fix request built from the open findings. Findings the AI judged as fixed are included only with `--all` |
+| `extract ["message"]` | Pull findings out of a message. With no message, process the messages the hook has collected |
+| `judge [F number...] [--force]` | Ask a separate model whether the open findings were fixed |
+| `inbox` | Messages received by the hook and their processing state |
+| `config [key] [value]` | Show or change settings (`llm`, `model`, `cmd`, `auto`) |
+| `end` | End the session (deletes the snapshot refs) |
+| `hook install` / `hook print` | Install the Claude Code hooks / only print the settings |
 
-모든 명령 앞에 `-C 경로`를 붙이면 그 폴더의 저장소에서 실행합니다. (예: `recheck -C ~/work/app status`)
+Put `-C PATH` before any command to run it in the repository at that folder, for example `recheck -C ~/work/app status`.
 
-## 분류
+## Labels
 
-| 표시 | 의미 |
+Each hunk in the queue carries one of these labels.
+
+| Label shown | Meaning |
 |---|---|
-| 승인 무효 | 승인한 영역이 직전 회차 이후 다시 바뀜 |
-| 지적 대응 F1 | 지적한 위치(앞뒤 3줄 포함)가 바뀜 |
-| 범위 밖 | `--scope` 밖의 파일이 바뀜 |
-| 새로 손댄 파일 | 이전 회차에 없던 파일이고 관련 지적도 없음 |
-| 신규 | 처음 보는 변경 |
-| 미검토 | 이전 회차부터 있었지만 아직 승인하지 않음 |
+| 승인 무효 (approval invalidated) | An approved hunk changed again after the previous round |
+| 지적 대응 F1 (response to F1) | The flagged place, including 3 lines before and after, changed |
+| 범위 밖 (out of scope) | A file outside `--scope` changed |
+| 새로 손댄 파일 (newly touched file) | The file was not in earlier rounds and no finding refers to it |
+| 신규 (new) | A change seen for the first time |
+| 미검토 (not reviewed) | Present since an earlier round but not approved yet |
 
-지적 사항은 `새 지적`, `변경됨`, `그대로`, `확인 실패`, `해결` 중 하나로 표시됩니다. 판정을 돌린 회차에는 `변경됨 · AI 해결로 봄`처럼 모델의 판정과 근거가 함께 나옵니다. `[자동]`은 메시지에서 자동 추출된 지적입니다.
+Each finding is shown as one of `새 지적` (new), `변경됨` (changed), `그대로` (unchanged), `확인 실패` (check failed) or `해결` (resolved). In a round where the judge ran, the model's verdict and reason are shown with it, as in `변경됨 · AI 해결로 봄` (changed · AI judged it fixed). `[자동]` marks a finding that was extracted automatically from a message.
 
-## 영향 경고
+## Impact warnings
 
-승인한 영역이 그대로 남아 있어도, 승인한 **뒤에** 관련 코드가 바뀌면 `status`와 검토 화면에 경고가 뜹니다.
+Even when an approved hunk is unchanged, `status` and the review screen warn you if related code changed **after** you approved it.
 
-| 경고 | 의미 |
+| Warning | Meaning |
 |---|---|
-| 의존 대상 변경 | 승인한 코드가 쓰는 이름(함수, 클래스, 상수)의 정의가 승인 이후 바뀌거나 사라짐 |
-| 호출부 변경 | 승인한 코드가 정의·수정한 함수를 쓰는 줄이 승인 이후 새로 생기거나 바뀜 |
+| 의존 대상 변경 (dependency changed) | The definition of a name the approved code uses (function, class, constant) changed or was removed after the approval |
+| 호출부 변경 (caller changed) | A line that uses a function the approved code defines or modifies was added or changed after the approval |
 
 ```text
 영향 경고 2건 (승인한 코드는 그대로지만 관련 코드가 바뀌었습니다. 확인 후 `recheck ack <id 또는 이름>`)
@@ -117,123 +121,125 @@ recheck                                  # 달라진 것만 보임
       승인 영역: b4013 apps/api/src/shares/index.mjs:42-54
 ```
 
-- 원인이 같은 경고는 한 건으로 묶고, 걸린 승인 영역을 아래에 나열합니다.
-- 경고는 승인을 무효로 만들지 않습니다. 승인한 코드를 다시 읽어 보고 괜찮으면 `recheck ack`로 지웁니다.
-- 확인한 경고는 원인이 된 변경이 또 바뀌면 다시 뜹니다.
-- 같은 회차에 함께 본 변경은 경고하지 않습니다. 승인할 때 이미 화면에 있던 변경이기 때문입니다.
+This output says there are two impact warnings. The first is a changed dependency: the definition of `withinStorage` changed after the approval, and two approved hunks use it. The second is a changed caller: a line that uses `authorize` changed, and one approved hunk defines it.
 
-언어별 분석기 없이 이름과 들여쓰기로 추정합니다. Python, JavaScript/TypeScript, Go, Rust, Java, Kotlin, C 계열의 흔한 정의 형태를 알아봅니다. 이름만 맞추면 경고가 너무 많아지므로 다음 경우에만 연결로 봅니다.
+- Warnings with the same cause are grouped into one, with the affected approved hunks listed under it.
+- A warning does not invalidate the approval. Read the approved code again and, if it is fine, clear the warning with `recheck ack`.
+- A warning you cleared comes back if the change that caused it changes again.
+- Changes you saw in the same round do not produce warnings, because they were already on screen when you approved.
 
-- 다른 파일과의 연결은 쓰는 쪽 파일이 정의 파일의 모듈 이름을 언급할 때만 인정합니다. (`index`류 파일은 폴더 이름)
-- 쓰는 쪽 파일에 같은 이름의 선언이 따로 있으면 그쪽을 가리키는 것으로 봅니다.
-- JavaScript/TypeScript에서는 `export`하지 않은 이름을 다른 파일과 연결하지 않습니다.
-- 문자열과 주석 안의 단어, 함수 안의 지역 변수는 무시합니다.
-- 60줄이 넘는 정의는 그 안의 한 줄을 고쳤다고 해서 그 정의를 고친 것으로 보지 않습니다.
-- 테스트 파일은 경고의 원인으로도 대상으로도 삼지 않습니다.
+There is no parser per language. recheck guesses from names and indentation, and recognises the common definition forms of Python, JavaScript/TypeScript, Go, Rust, Java, Kotlin and the C family. Matching on names alone gives far too many warnings, so two pieces of code count as related only in these cases.
 
-## 검토 화면
+- A link to another file counts only if the using file mentions the module name of the defining file. (For `index`-like files, the folder name.)
+- If the using file has its own declaration of the same name, the use is taken to refer to that one.
+- In JavaScript/TypeScript, a name that is not exported is never linked to another file.
+- Words inside strings and comments, and local variables inside functions, are ignored.
+- Changing one line inside a definition longer than 60 lines does not count as changing that definition.
+- Test files are never the cause or the target of a warning.
+
+## Review screen
 
 ```bash
 recheck ui
 ```
 
-브라우저에 검토 화면이 열립니다. 끝내려면 터미널에서 Ctrl+C를 누릅니다.
+The review screen opens in your browser. Press Ctrl+C in the terminal to stop it.
 
-- 왼쪽은 봐야 할 영역(변경 내용과 앞뒤 3줄), 영향 경고, 되돌려진 승인, 승인된 영역입니다. 오른쪽은 지적 목록입니다.
-- 영역마다 승인, 지적 버튼이 있습니다. 같은 파일의 영역이 여러 개면 파일 머리줄의 버튼으로 한 번에 승인합니다. 단축키는 `j`/`k` 이동, `a` 승인, `n` 지적입니다.
-- 영향 경고의 파일 위치를 누르면 해당 승인 영역의 코드로 이동합니다.
-- 위쪽 버튼으로 새 회차 기록, AI 판정(LLM이 준비된 경우), 수정 요청문 복사를 합니다.
-- hook이 회차를 기록하거나 백그라운드 판정이 끝나면 화면이 스스로 갱신됩니다.
-- 확인 명령(`--check`)을 붙이거나 실행하는 일은 화면에서 할 수 없습니다. 터미널의 `note --check`와 `check`를 쓰세요.
+- The left side shows the hunks to review (the change with 3 lines before and after), impact warnings, reverted approvals and approved hunks. The right side lists the findings.
+- Each hunk has an approve button and a finding button. When a file has several hunks, the button in the file header approves them all at once. Keys: `j`/`k` to move, `a` to approve, `n` to add a finding.
+- Clicking a file location in an impact warning jumps to the code of that approved hunk.
+- The buttons at the top record a new round, run the AI judge (when an LLM is ready) and copy the fix request.
+- The screen refreshes itself when the hook records a round or a background judge finishes.
+- You cannot attach or run check commands (`--check`) from the screen. Use `note --check` and `check` in the terminal.
 
-화면 서버는 이 컴퓨터(127.0.0.1)에서만 접속되고, 실행할 때마다 새로 만드는 토큰이 있어야 요청을 받습니다. 서버를 다시 띄우면 열려 있던 페이지는 새로 고쳐야 합니다.
+The server accepts connections only from this computer (127.0.0.1) and needs a token that is created anew on each run. After restarting the server, reload any page that was open.
 
-## LLM 기능 (지적 자동 추출, 해결 판정)
+## LLM features (automatic findings, fix judging)
 
-### 준비
+### Setup
 
-아래 중 하나가 있으면 됩니다. `recheck config`로 지금 어떤 경로를 쓰는지 볼 수 있습니다.
+One of the following is enough. `recheck config` shows which one is in use.
 
-| 경로 | 준비 | 비고 |
+| Backend | Setup | Notes |
 |---|---|---|
-| `cli` | Claude Code CLI 설치 (`claude` 명령이 PATH에 있어야 함) | 이미 로그인된 Claude Code를 그대로 사용 |
-| `api` | `pip install anthropic` 후 인증 | 공식 Anthropic SDK 사용. Claude Console 조직으로 과금 |
-| `cmd` | `recheck config cmd '<명령>'` | 프롬프트를 표준 입력으로 받고 JSON을 출력하는 임의의 명령 |
+| `cli` | Install the Claude Code CLI (the `claude` command must be on PATH) | Uses your existing Claude Code login |
+| `api` | `pip install anthropic`, then sign in | Uses the official Anthropic SDK. Billed to your Claude Console organization |
+| `cmd` | `recheck config cmd '<command>'` | Any command that reads the prompt on standard input and prints JSON |
 
-`api` 경로의 인증:
+Signing in for the `api` backend:
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
 
-- 기본 모델은 `claude-opus-5-6`입니다. `recheck config model <id>`로 바꿉니다. 이 모델은 30일 데이터 보존이 필요하므로, 보존 기간 0일(ZDR) 조직에서는 `claude-opus-5-5`로 바꾸세요.
-- `api` 경로에서는 모델이 요청을 거부하면 서버가 대체 모델로 다시 실행하는 기능(`fallbacks`)을 켜 둡니다.
-- 코드 diff와 에이전트에게 보낸 메시지가 선택한 경로의 모델로 전송됩니다.
+- The default model is `claude-opus-5-6`. Change it with `recheck config model <id>`. This model needs 30-day data retention, so organizations with zero data retention (ZDR) should switch to `claude-opus-5-5`.
+- With the `api` backend, `fallbacks` is turned on: if the model refuses a request, the server runs it again on a fallback model.
+- The code diff and the messages you sent to the agent are sent to the model behind the backend you chose.
 
-### 지적 자동 추출
+### Automatic findings
 
-에이전트에게 평소처럼 수정 요청을 보내면, 그 메시지에서 "이미 작성된 코드에 대한 지적"만 골라 장부에 넣습니다. 새 기능 요청이나 질문은 넣지 않습니다.
+Send fix requests to the agent as usual. recheck picks out only the "findings about code that is already written" and adds them to the ledger. New feature requests and questions are left out.
 
 ```bash
-recheck extract "check_token이 만료 시간을 안 보네. 3600은 상수로 빼줘."
+recheck extract "check_token does not look at the expiry. Move 3600 into a constant."
 ```
 
-hook을 설치하면 메시지를 보낼 때마다 자동으로 처리됩니다. 잘못 들어간 지적은 `recheck drop F번호`로 뺍니다. `recheck prompt`가 만든 요청문을 붙여 넣어도 이미 있는 지적이 중복으로 들어가지 않습니다.
+With the hook installed this happens for every message you send. Remove a wrong finding with `recheck drop F<number>`. Pasting a request made by `recheck prompt` does not add the same findings twice.
 
-### 해결 판정
+### Fix judging
 
 ```bash
 recheck judge
 ```
 
-열린 지적마다 "지적이 등록된 회차 이후의 diff"와 현재 코드를 모델에 주고 해결 여부를 묻습니다. 변경을 작성한 에이전트의 설명은 주지 않습니다. 결과는 `해결로 봄`, `미해결`, `판단 불가`와 근거 문장으로 장부에 남습니다.
+For each open finding, the model gets the diff since the round in which the finding was added, plus the current code, and is asked whether the finding is fixed. It does not get the explanation written by the agent that made the change. The result is stored in the ledger as `해결로 봄` (judged fixed), `미해결` (not fixed) or `판단 불가` (cannot tell), with a sentence giving the reason.
 
-- 판정은 지적 상태를 바꾸지 않습니다. 확인한 뒤 `recheck resolve F번호`로 확정합니다.
-- 지적한 위치가 아닌 다른 곳을 고친 경우도 diff 전체를 보고 판정합니다.
-- diff가 6만 자를 넘으면 지적이 걸린 파일부터 잘라서 보내고, 판정 근거에 "일부만 보고 판정함"이라고 적습니다.
-- 판정은 그 회차에만 유효합니다. 새 회차가 생기면 다시 판정합니다.
+- A verdict does not change the state of a finding. After checking, confirm with `recheck resolve F<number>`.
+- The whole diff is considered, so a fix made somewhere other than the flagged place is judged too.
+- If the diff is longer than 60,000 characters, it is cut down starting with the files the finding refers to, and the reason notes that only part was seen.
+- A verdict is valid only for its round. A new round is judged again.
 
-## Claude Code 연동
+## Claude Code integration
 
-검토할 저장소에서 한 번 실행하면, 에이전트가 응답을 끝낼 때마다 회차가 자동으로 기록됩니다.
+Run this once in the repository you review. After that a round is recorded every time the agent finishes a response.
 
 ```bash
 recheck hook install
 ```
 
-`.claude/settings.local.json`에 hook 두 개를 추가하고, 그 파일이 검토 대상으로 잡히지 않도록 `.git/info/exclude`에 등록합니다. 세션이 없으면 hook은 아무 일도 하지 않습니다.
+It adds two hooks to `.claude/settings.local.json` and lists that file in `.git/info/exclude` so it does not show up as a change to review. Without a session, the hooks do nothing.
 
-| hook | 하는 일 |
+| Hook | What it does |
 |---|---|
-| Stop | 새 회차 기록. LLM이 준비돼 있으면 백그라운드로 열린 지적을 판정 |
-| UserPromptSubmit | 보낸 메시지를 장부에 쌓음. LLM이 준비돼 있으면 백그라운드로 지적 추출 |
+| Stop | Records a new round. If an LLM is ready, judges the open findings in the background |
+| UserPromptSubmit | Stores the message you sent in the ledger. If an LLM is ready, extracts findings in the background |
 
-백그라운드 작업은 에이전트를 기다리게 하지 않으며, 로그는 `.git/recheck/worker.log`에 남습니다. 자동 실행은 토큰을 쓰므로, 끄려면 `recheck config auto off`를 실행하세요. 꺼도 메시지는 쌓이고, `recheck extract`와 `recheck judge`로 직접 돌릴 수 있습니다.
+Background work never makes the agent wait, and its log goes to `.git/recheck/worker.log`. Automatic runs use tokens; turn them off with `recheck config auto off`. Messages are still collected, and you can run `recheck extract` and `recheck judge` yourself.
 
-## 동작 방식
+## How it works
 
-- **스냅샷**: 임시 인덱스로 작업 트리 전체를 `refs/recheck/<세션>/<회차>`에 기록합니다. 커밋 이력, 인덱스, 작업 파일은 건드리지 않습니다.
-- **승인의 기준**: "기준 커밋의 몇 번째 줄을 어떤 내용으로 바꿨는가"입니다. 기준은 세션 동안 고정이라 코드가 위아래로 밀려도 승인이 유지되고, 내용이 달라지면 자동으로 무효가 됩니다.
-- **장부**: `.git/recheck/ledger.db` (SQLite). 작업 폴더에는 아무 파일도 만들지 않습니다.
+- **Snapshots**: the whole working tree is recorded to `refs/recheck/<session>/<round>` through a temporary index. The commit history, the index and your working files are not touched.
+- **What an approval is tied to**: "which lines of the base commit were replaced with what content". The base is fixed for the session, so an approval survives code moving up or down and is invalidated automatically when the content changes.
+- **Ledger**: `.git/recheck/ledger.db` (SQLite). No files are created in the working folder.
 
-## 한계
+## Limits
 
-- 영역 단위는 함수가 아니라 git diff의 변경 덩어리입니다. 승인한 덩어리 바로 옆 줄이 바뀌면 하나로 합쳐져 전체가 "승인 무효"가 됩니다.
-- "그대로"는 지적한 위치 앞뒤 3줄이 바뀌지 않았다는 뜻입니다. 다른 곳을 고쳐서 해결한 경우에도 "그대로"로 나옵니다.
-- 영향 경고는 추정입니다. 다음 경우는 놓칩니다: 이름을 바꿔 가져온 경우(`import x as y`, `import * as u`), 동적 호출, 승인한 코드와 같은 함수 안의 다른 줄 변경(이 변경은 대기열에 따로 뜹니다), 흔한 이름(`get`, `run`, `data` 등), 여러 줄에 걸친 문자열이나 주석 안팎의 구분. 경고가 없다는 것이 안전하다는 뜻은 아니므로 `--check`로 테스트를 붙여 두는 것이 여전히 안전합니다.
-- 영향 경고의 규칙은 TypeScript/JavaScript 저장소 한 곳의 실제 이력으로 조정했습니다. 다른 언어와 다른 코드 스타일에서는 경고가 더 많거나 적을 수 있습니다.
-- `.gitignore`에 있는 파일은 추적하지 않습니다. 파일 이름 변경은 삭제와 추가로 보입니다.
-- 자동 추출은 지적이 아닌 것을 넣거나 지적을 놓칠 수 있고, 판정도 틀릴 수 있습니다. 둘 다 사람이 확정하는 것을 전제로 합니다.
-- 판정 모델이 에이전트와 같은 모델이면 같은 맹점을 가질 수 있습니다. 에이전트와 다른 모델을 `recheck config model`로 지정하는 편이 좋습니다.
+- The unit is a git diff hunk, not a function. If a line next to an approved hunk changes, the two merge into one and the whole thing becomes "approval invalidated".
+- "Unchanged" means the 3 lines before and after the flagged place did not change. A finding fixed by a change elsewhere still shows as "unchanged".
+- Impact warnings are guesses. They miss: names imported under another name (`import x as y`, `import * as u`), dynamic calls, changes to other lines inside the same function as the approved code (those appear in the queue on their own), common names (`get`, `run`, `data` and the like), and the boundaries of strings and comments that span several lines. No warning does not mean the change is safe, so attaching tests with `--check` is still the safer choice.
+- The rules for impact warnings were tuned on the real history of a single TypeScript/JavaScript repository. Other languages and code styles may get more or fewer warnings.
+- Files listed in `.gitignore` are not tracked. A renamed file appears as a deletion and an addition.
+- Automatic extraction can add things that are not findings or miss real ones, and the judge can be wrong. Both assume a person makes the final call.
+- If the judge is the same model as the agent, it may share the agent's blind spots. Setting a different model with `recheck config model` is recommended.
 
-## 테스트
+## Tests
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-## 의견과 라이선스
+## Feedback and license
 
-써 보고 도움이 됐다면 저장소에 Star를 눌러 주세요. 불편한 점이나 잘못된 동작은 [Issues](https://github.com/wer146262/recheck/issues)에 남겨 주시면 됩니다.
+If recheck helped you, please star the repository. Report problems and wrong behavior in [Issues](https://github.com/wer146262/recheck/issues).
 
-MIT 라이선스입니다. 전문은 [LICENSE](LICENSE)에 있습니다.
+MIT License. See [LICENSE](LICENSE) for the full text.
