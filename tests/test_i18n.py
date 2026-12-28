@@ -221,6 +221,19 @@ class TestEnglishOutput(Sandbox):
         code, out = self.en("ok", "--help")
         self.assert_english(out)
 
+    def test_version(self):
+        import recheck
+        self.assertRegex(recheck.__version__, r"^\d+\.\d+\.\d+$")
+        os.chdir(os.path.dirname(self.dir))  # 저장소 밖에서도 나와야 한다
+        for argv in (["--version"], ["-V"], ["--lang", "ko", "--version"], ["--version", "status"]):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), self.assertRaises(SystemExit) as cm:
+                main(argv)
+            self.assertEqual(cm.exception.code, 0, argv)
+            self.assertEqual(buf.getvalue(), "recheck %s\n" % recheck.__version__, argv)
+        code, out = self.en("--help")
+        self.assertIn("show the version and exit", out)
+
     def test_lang_option_positions(self):
         self.en("start")
         buf = io.StringIO()

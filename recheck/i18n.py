@@ -238,6 +238,7 @@ EN: Dict[str, str] = {
     "경로": "PATH",
     "이 폴더의 저장소에서 실행": "run in the repository at this folder",
     "표시 언어 (기본: 환경에 맞춤)": "display language (default: from the environment)",
+    "버전을 보여 주고 끝냄": "show the version and exit",
     "명령": "command",
     "검토 세션 시작": "start a review session",
     "비교 기준 커밋 (기본: HEAD)": "base commit to compare against (default: HEAD)",

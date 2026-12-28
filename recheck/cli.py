@@ -10,7 +10,7 @@ import sys
 import unicodedata
 from typing import List, Optional, Tuple
 
-from . import core, i18n, llm, review, impact
+from . import __version__, core, i18n, llm, review, impact
 from .gitio import GitError, Hunk, Repo
 from .ledger import CONFIG_DEFAULTS, Finding, Ledger, Round, Session
 from .i18n import _
@@ -764,6 +764,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="recheck", description=_("AI 코딩 에이전트 결과물의 재반복 점검 도구"))
     p.add_argument("-C", dest="chdir", metavar=_("경로"), help=_("이 폴더의 저장소에서 실행"))
     p.add_argument("--lang", choices=i18n.LANGS, help=_("표시 언어 (기본: 환경에 맞춤)"))
+    p.add_argument("-V", "--version", action="version", version="recheck %s" % __version__,
+                   help=_("버전을 보여 주고 끝냄"))
     sub = p.add_subparsers(dest="cmd", metavar=_("명령"))
 
     s = sub.add_parser("start", help=_("검토 세션 시작"))

@@ -85,7 +85,7 @@ recheck                                  # 달라진 것만 보임
 | `end` | 세션 종료 (스냅샷 ref 삭제) |
 | `hook install` / `hook print` | Claude Code hook 설치 / 설정 내용만 출력 |
 
-모든 명령 앞에 `-C 경로`를 붙이면 그 폴더의 저장소에서 실행합니다. (예: `recheck -C ~/work/app status`)
+모든 명령 앞에 `-C 경로`를 붙이면 그 폴더의 저장소에서 실행합니다. (예: `recheck -C ~/work/app status`) 설치된 버전은 `recheck --version`으로 봅니다.
 
 ## 표시 언어
 

@@ -85,7 +85,7 @@ When no hunks and no open findings are left, recheck prints "Review complete". E
 | `end` | End the session (deletes the snapshot refs) |
 | `hook install` / `hook print` | Install the Claude Code hooks / only print the settings |
 
-Put `-C PATH` before any command to run it in the repository at that folder, for example `recheck -C ~/work/app status`.
+Put `-C PATH` before any command to run it in the repository at that folder, for example `recheck -C ~/work/app status`. `recheck --version` prints the installed version.
 
 ## Language
 
