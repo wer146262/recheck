@@ -4,6 +4,10 @@ English | [한국어](README.ko.md)
 
 When you review an AI coding agent's work **over and over**, recheck hides the parts you have already checked and shows only what changed since.
 
+![The recheck review screen in round 2: three hunks left to review, labelled invalidated, response F1 and newly touched, with one impact warning below and the open finding on the right](docs/review-screen.png)
+
+In this example the agent has just answered a finding (F1). Of the 4 changed hunks, recheck shows 3: one you approved that changed again, the agent's response to F1, and a file it had not touched before. The fourth stays hidden because you approved it and it has not changed, but it gets an impact warning because a function it calls did.
+
 - A change you approved stays hidden as long as its content is the same.
 - If an approved place changes again, it comes back to the top as "approval invalidated".
 - If the code at a place you flagged has not changed, the finding is marked "unchanged".
@@ -14,6 +18,10 @@ When you review an AI coding agent's work **over and over**, recheck hides the p
 
 - If approved code is unchanged but a function it calls, or a place that calls it, has changed, you get an "impact warning".
 - Everything can be done in a browser screen (`recheck ui`) instead of the terminal.
+
+The same round in the terminal:
+
+![Output of recheck status for the same round: the finding, the three hunks to review with their labels, the impact warning and the hidden approved hunk](docs/terminal.png)
 
 All you need is Python 3.9 or later and git. Without the LLM features there is nothing else to install.
 
