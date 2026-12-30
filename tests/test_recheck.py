@@ -409,7 +409,7 @@ class TestCli(Sandbox):
         self.assertIn("회차 1 기록", json.loads(p.stdout.decode())["systemMessage"])
         # 세션이 없는 저장소 밖에서도 조용히 끝나야 한다
         p = subprocess.run(cmd, input=b"{}", cwd=tempfile.gettempdir(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.assertEqual((p.returncode, p.stdout), (0, b""))
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
 
         code, out = self.cli("hook", "install")
         self.assertIn("hook 설치 (Stop, UserPromptSubmit)", out)
@@ -423,6 +423,113 @@ class TestCli(Sandbox):
         self.assertEqual({i["file"] for i in json.loads(out)["items"]}, {"a.py"})
         code, out = self.cli("hook", "install")
         self.assertIn("이미 설치", out)
+
+    def hook(self, action, payload, cwd="/"):
+        cmd = [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                            "recheck", "__main__.py"), "hook", action]
+        return subprocess.run(cmd, input=json.dumps(payload).encode(), cwd=cwd,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def forget_recheck(self):
+        """recheck를 한 번도 쓰지 않은 저장소 상태로 되돌린다 (setUp이 장부를 만들어 두므로)."""
+        self.led.close()
+        shutil.rmtree(os.path.join(self.dir, ".git", "recheck"))
+
+    def test_hooks_leave_no_trace_without_a_session(self):
+        # 모든 세션에서 불리도록 설치된 경우를 위해: recheck를 쓰지 않는 저장소와
+        # 저장소가 아닌 폴더에서는 출력도, 파일도 남기지 않는다.
+        self.forget_recheck()
+        state = os.path.join(self.dir, ".git", "recheck")
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        for where in (self.dir, outside, os.path.join(outside, "없는폴더")):
+            for action in ("stop", "prompt"):
+                p = self.hook(action, {"cwd": where, "prompt": "이 부분을 고쳐줘"})
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""), (where, action))
+        self.assertFalse(os.path.exists(state))
+        self.assertEqual(os.listdir(outside), [])
+        # 세션이 필요한 명령도 물어본 것만으로 장부를 만들지 않는다
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.cli("status")
+        self.assertEqual(code, 1)
+        self.assertIn("recheck start", err.getvalue())
+        self.assertFalse(os.path.exists(state))
+        # 세션이 끝난 저장소에서도 hook은 조용하다
+        self.cli("start")
+        self.cli("end")
+        self.edit("a.py", "x = 1", "x = 10")
+        p = self.hook("stop", {"cwd": self.dir})
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
+
+    def test_hook_install_into_another_folder(self):
+        # 세션을 저장소의 상위 폴더에서 시작하는 경우: 설정은 그 폴더에 있어야 읽힌다.
+        self.forget_recheck()
+        parent = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        code, out = self.cli("hook", "install", "--dir", parent)
+        self.assertEqual(code, 0)
+        path = os.path.join(parent, ".claude", "settings.local.json")
+        self.assertIn(path, out)
+        with open(path) as fh:
+            data = json.load(fh)
+        self.assertEqual(sorted(data["hooks"]), ["Stop", "UserPromptSubmit"])
+        # 저장소 쪽에는 아무것도 만들지 않는다
+        self.assertFalse(os.path.exists(os.path.join(self.dir, ".claude")))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, ".git", "recheck")))
+        code, out = self.cli("hook", "install", "--dir", parent)
+        self.assertIn("이미 설치", out)
+        # 저장소 밖에서도 --dir만 주면 설치할 수 있고, 없으면 무엇이 필요한지 알려 준다
+        os.chdir(parent)  # tearDown이 원래 폴더로 되돌린다
+        os.remove(path)
+        code, out = self.cli("hook", "install", "--dir", ".")
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.exists(path))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.cli("hook", "install")
+        self.assertEqual(code, 1)
+        self.assertIn("--dir", err.getvalue())
+        with contextlib.redirect_stderr(err):
+            code, _ = self.cli("hook", "install", "--dir", os.path.join(parent, "없는폴더"))
+        self.assertEqual(code, 1)
+
+    def test_hook_install_keeps_other_settings_and_refuses_broken_file(self):
+        os.makedirs(os.path.join(self.dir, ".claude"))
+        path = os.path.join(self.dir, ".claude", "settings.local.json")
+        with open(path, "w") as fh:
+            json.dump({"permissions": {"allow": ["Bash(ls:*)"]},
+                       "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}, fh)
+        code, out = self.cli("hook", "install")
+        self.assertEqual(code, 0)
+        with open(path) as fh:
+            data = json.load(fh)
+        self.assertEqual(data["permissions"], {"allow": ["Bash(ls:*)"]})
+        self.assertEqual(len(data["hooks"]["Stop"]), 2)
+        self.assertIn("--dir", out)  # 세션을 시작하는 폴더에 있어야 한다는 안내
+        with open(path, "w") as fh:
+            fh.write("{ 깨진 내용")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.cli("hook", "install")
+        self.assertEqual(code, 1)
+        with open(path) as fh:
+            self.assertEqual(fh.read(), "{ 깨진 내용")
+
+    def test_closed_pipe_is_quiet(self):
+        # `recheck status | head -1`: 읽는 쪽이 먼저 닫아도 오류 메시지를 찍지 않는다.
+        self.cli("start")
+        for i in range(400):
+            with open(os.path.join(self.dir, "f%03d.py" % i), "w") as fh:
+                fh.write("value = %d\n" % i)
+        self.cli("snap")
+        cmd = [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                            "recheck", "__main__.py"), "status"]
+        p = subprocess.Popen(cmd, cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p.stdout.close()  # 아무것도 읽지 않고 닫는다
+        err = p.stderr.read()
+        p.stderr.close()
+        self.assertEqual((p.wait(), err), (0, b""))
 
 
 if __name__ == "__main__":

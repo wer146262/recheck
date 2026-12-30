@@ -227,6 +227,18 @@ EN: Dict[str, str] = {
     " · 지적 판정 중": " · judging findings",
     "hook 설치 (%s): %s": "Installed hooks (%s): %s",
     "이미 설치되어 있습니다: %s": "Already installed: %s",
+    "폴더가 없습니다: %s": "No such folder: %s",
+    "git 저장소 안에서 실행하거나 `--dir <폴더>`로 설치할 폴더를 지정하세요.":
+        "Run this inside a git repository, or name the folder to install into with `--dir <folder>`.",
+    "설정 파일을 읽을 수 없어 그대로 두었습니다 (JSON 형식 확인): %s":
+        "Could not read the settings file, so it was left as it is (check its JSON): %s",
+    "Claude Code는 세션을 시작한 폴더에서만 이 설정을 읽습니다. 상위 폴더처럼 다른 곳에서 "
+    "세션을 시작한다면 `recheck hook install --dir <그 폴더>`로 그곳에도 설치하세요.":
+        "Claude Code reads these settings only from the folder a session starts in. If you start "
+        "sessions somewhere else, such as a parent folder, install there too with "
+        "`recheck hook install --dir <that folder>`.",
+    "실행 중인 세션에 반영되지 않으면 세션을 새로 시작하세요.":
+        "If a running session does not pick this up, start a new session.",
     ".git/info/exclude에 %s 추가 (이 저장소에서만 무시)": "Added %s to .git/info/exclude (ignored in this repository only)",
     "자동 추출·판정 켜짐 (LLM 경로: %s, 모델: %s). 끄려면 `recheck config auto off`.":
         "Automatic extraction and judging are on (LLM backend: %s, model: %s). Turn off with `recheck config auto off`.",
@@ -283,6 +295,10 @@ EN: Dict[str, str] = {
     "설정 보기/바꾸기 (llm, model, cmd, auto)": "show or change settings (llm, model, cmd, auto)",
     "hook이 받은 메시지와 처리 상태": "messages received by the hook and their state",
     "Claude Code hook 연동": "Claude Code hook integration",
+    "폴더": "folder",
+    "install: 저장소 루트 대신 이 폴더에 설치 (세션을 다른 폴더에서 시작할 때)":
+        "install: put the hooks in this folder instead of the repository root "
+        "(for sessions that start in another folder)",
 
     # --- 분류와 판정 (core) ---
     "다음 지적 사항을 수정해 주세요. 지적과 무관한 코드는 바꾸지 말고, 끝나면 지적 번호별로 무엇을 어디서 고쳤는지 알려 주세요.":

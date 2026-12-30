@@ -93,7 +93,7 @@ When no hunks and no open findings are left, recheck prints "Review complete". E
 | `inbox` | Messages received by the hook and their processing state |
 | `config [key] [value]` | Show or change settings (`llm`, `model`, `cmd`, `auto`) |
 | `end` | End the session (deletes the snapshot refs) |
-| `hook install` / `hook print` | Install the Claude Code hooks / only print the settings |
+| `hook install [--dir folder]` / `hook print` | Install the Claude Code hooks (in the repository, or in another folder) / only print the settings |
 
 Put `-C PATH` before any command to run it in the repository at that folder, for example `recheck -C ~/work/app status`. `recheck --version` prints the installed version.
 
@@ -229,7 +229,15 @@ Run this once in the repository you review. After that a round is recorded every
 recheck hook install
 ```
 
-It adds two hooks to `.claude/settings.local.json` and lists that file in `.git/info/exclude` so it does not show up as a change to review. Without a session, the hooks do nothing.
+It adds two hooks to `.claude/settings.local.json` and lists that file in `.git/info/exclude` so it does not show up as a change to review. Without a session, the hooks do nothing and leave nothing behind.
+
+**Install where your sessions start.** Claude Code reads this file only from the folder a session starts in. If you start Claude Code in a parent folder and let the agent `cd` into the repository, the hooks in the repository are never loaded and no round is recorded. Install them in that folder as well:
+
+```bash
+recheck hook install --dir ..            # the folder you start Claude Code in
+```
+
+A round is recorded when the agent finishes a response while its working directory is inside the repository. If a running session does not pick the hooks up, start a new one.
 
 | Hook | What it does |
 |---|---|

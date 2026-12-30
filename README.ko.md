@@ -93,7 +93,7 @@ recheck                                  # 달라진 것만 보임
 | `inbox` | hook이 받은 메시지와 처리 상태 |
 | `config [키] [값]` | 설정 보기/바꾸기 (`llm`, `model`, `cmd`, `auto`) |
 | `end` | 세션 종료 (스냅샷 ref 삭제) |
-| `hook install` / `hook print` | Claude Code hook 설치 / 설정 내용만 출력 |
+| `hook install [--dir 폴더]` / `hook print` | Claude Code hook 설치 (저장소 또는 지정한 폴더에) / 설정 내용만 출력 |
 
 모든 명령 앞에 `-C 경로`를 붙이면 그 폴더의 저장소에서 실행합니다. (예: `recheck -C ~/work/app status`) 설치된 버전은 `recheck --version`으로 봅니다.
 
@@ -227,7 +227,15 @@ recheck judge
 recheck hook install
 ```
 
-`.claude/settings.local.json`에 hook 두 개를 추가하고, 그 파일이 검토 대상으로 잡히지 않도록 `.git/info/exclude`에 등록합니다. 세션이 없으면 hook은 아무 일도 하지 않습니다.
+`.claude/settings.local.json`에 hook 두 개를 추가하고, 그 파일이 검토 대상으로 잡히지 않도록 `.git/info/exclude`에 등록합니다. 세션이 없으면 hook은 아무 일도 하지 않고 아무것도 남기지 않습니다.
+
+**세션을 시작하는 폴더에 설치하세요.** Claude Code는 이 파일을 세션을 시작한 폴더에서만 읽습니다. 상위 폴더에서 Claude Code를 시작하고 에이전트가 `cd`로 저장소에 들어가 작업한다면, 저장소 안의 hook은 읽히지 않아 회차가 기록되지 않습니다. 그 폴더에도 설치하세요.
+
+```bash
+recheck hook install --dir ..            # Claude Code를 시작하는 폴더
+```
+
+회차는 에이전트가 응답을 끝낼 때 작업 폴더가 저장소 안에 있으면 기록됩니다. 실행 중인 세션에 반영되지 않으면 세션을 새로 시작하세요.
 
 | hook | 하는 일 |
 |---|---|

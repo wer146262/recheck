@@ -246,9 +246,10 @@ class Repo:
     def git(self, args: List[str], env: Optional[Dict[str, str]] = None, check: bool = True) -> str:
         return git(self.root, args, env=env, check=check)
 
-    def state_dir(self) -> str:
+    def state_dir(self, create: bool = True) -> str:
         d = os.path.join(self.gdir, "recheck")
-        os.makedirs(d, exist_ok=True)
+        if create:
+            os.makedirs(d, exist_ok=True)
         return d
 
     def resolve_base(self, rev: Optional[str]) -> Tuple[str, str]:

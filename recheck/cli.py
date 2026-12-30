@@ -69,14 +69,35 @@ VERDICT_COLOR = {"unchanged": "1;31", "check_failed": "1;31", "changed": "33", "
 
 # ---------- 공통 ----------
 
+def has_ledger(repo: Repo) -> bool:
+    return os.path.isfile(os.path.join(repo.state_dir(create=False), "ledger.db"))
+
+
 def open_ctx(need_session: bool = True, cwd: Optional[str] = None) -> Ctx:
     repo = Repo.discover(cwd or os.getcwd())
     if repo is None:
         raise Fail(_("git 저장소 안에서 실행해 주세요."))
+    no_session = Fail(_("진행 중인 세션이 없습니다. 먼저 `recheck start`를 실행하세요."))
+    if need_session and not has_ledger(repo):
+        raise no_session  # 장부가 없으면 세션도 없다. 물어본 것만으로 장부를 만들지 않는다.
     led = Ledger(repo.state_dir())
     sess = led.active()
     if need_session and sess is None:
-        raise Fail(_("진행 중인 세션이 없습니다. 먼저 `recheck start`를 실행하세요."))
+        raise no_session
+    return Ctx(repo, led, sess)
+
+
+def open_existing(cwd: str) -> Optional[Ctx]:
+    """hook과 백그라운드 작업자용. 저장소가 아니거나 recheck 세션이 없는 곳에서는
+    아무것도 만들지 않고 None을 돌려준다 (모든 세션에서 불려도 흔적을 남기지 않도록)."""
+    repo = Repo.discover(cwd)
+    if repo is None or not has_ledger(repo):
+        return None
+    led = Ledger(repo.state_dir())
+    sess = led.active()
+    if sess is None:
+        led.close()
+        return None
     return Ctx(repo, led, sess)
 
 
@@ -616,8 +637,8 @@ def cmd_inbox(args) -> int:
 
 def cmd_work(args) -> int:
     """hook이 백그라운드로 띄우는 작업자: 쌓인 메시지에서 지적을 뽑고, 필요하면 판정까지 한다."""
-    ctx = open_ctx(need_session=False)
-    if ctx.sess is None:
+    ctx = open_existing(os.getcwd())
+    if ctx is None:
         return 0
     review.process_inbox(ctx.repo, ctx.led, ctx.sess)
     if args.mode == "all":
@@ -662,8 +683,8 @@ def read_hook_input() -> dict:
 
 def hook_stop() -> None:
     data = read_hook_input()
-    ctx = open_ctx(need_session=False, cwd=data.get("cwd") or os.getcwd())
-    if ctx.sess is None:
+    ctx = open_existing(data.get("cwd") or os.getcwd())
+    if ctx is None:
         return
     r = core.snapshot(ctx.repo, ctx.led, ctx.sess)
     pending = any(m.status == "pending" for m in ctx.led.messages(ctx.sess.id, limit=200))
@@ -686,8 +707,8 @@ def hook_prompt() -> None:
     text = prompt.strip()
     if len(text) < 2 or text.startswith("/"):
         return
-    ctx = open_ctx(need_session=False, cwd=data.get("cwd") or os.getcwd())
-    if ctx.sess is None:
+    ctx = open_existing(data.get("cwd") or os.getcwd())
+    if ctx is None:
         return
     rounds = ctx.led.rounds(ctx.sess.id)
     if not rounds:
@@ -715,13 +736,27 @@ def cmd_hook(args) -> int:
         return 0
 
     # install
-    ctx = open_ctx(need_session=False)
+    here = Repo.discover(os.getcwd())
     rel = ".claude/settings.local.json"
-    path = os.path.join(ctx.repo.root, rel)
+    if args.dir:
+        target = os.path.abspath(os.path.expanduser(args.dir))
+        if not os.path.isdir(target):
+            raise Fail(_("폴더가 없습니다: %s") % target)
+    elif here is not None:
+        target = here.root
+    else:
+        raise Fail(_("git 저장소 안에서 실행하거나 `--dir <폴더>`로 설치할 폴더를 지정하세요."))
+    path = os.path.join(target, ".claude", "settings.local.json")
+    shown = path if args.dir else rel
     data = {}
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+            raise Fail(_("설정 파일을 읽을 수 없어 그대로 두었습니다 (JSON 형식 확인): %s") % path)
     hooks = data.setdefault("hooks", {})
     added = []
     for event, action in HOOK_EVENTS:
@@ -736,27 +771,36 @@ def cmd_hook(args) -> int:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
-        out(_("hook 설치 (%s): %s") % (", ".join(added), rel))
+        out(_("hook 설치 (%s): %s") % (", ".join(added), shown))
     else:
-        out(_("이미 설치되어 있습니다: %s") % rel)
-    # 설정 파일이 검토 대상 변경으로 잡히지 않도록 이 저장소에서만 무시한다.
+        out(_("이미 설치되어 있습니다: %s") % shown)
+    # 설정 파일이 검토 대상 변경으로 잡히지 않도록, 그 파일이 놓인 저장소에서만 무시한다.
     # (추적되지 않고 아직 무시되지도 않은 경우에만 `??`로 나온다.)
-    probe = ctx.repo.git(["status", "--porcelain", "--", rel]).strip()
-    if probe.startswith("??"):
-        exclude = os.path.join(ctx.repo.git(["rev-parse", "--git-common-dir"]).strip(), "info", "exclude")
-        if not os.path.isabs(exclude):
-            exclude = os.path.join(ctx.repo.root, exclude)
-        os.makedirs(os.path.dirname(exclude), exist_ok=True)
-        with open(exclude, "a", encoding="utf-8") as fh:
-            fh.write("\n%s\n" % rel)
-        out(_(".git/info/exclude에 %s 추가 (이 저장소에서만 무시)") % rel)
-    cfg = ctx.led.config()
-    if cfg.get("auto") == "on":
-        try:
-            out(_("자동 추출·판정 켜짐 (LLM 경로: %s, 모델: %s). 끄려면 `recheck config auto off`.") % (
-                llm.pick_backend(cfg), llm.settings(cfg)["model"]))
-        except llm.LLMUnavailable:
-            out(_("LLM이 준비되지 않아 자동 추출·판정은 동작하지 않습니다. `recheck config`로 확인하세요."))
+    owner = Repo.discover(target)
+    if owner is not None:
+        inside = os.path.relpath(os.path.realpath(path), os.path.realpath(owner.root)).replace(os.sep, "/")
+        probe = owner.git(["status", "--porcelain", "--", inside]).strip()
+        if probe.startswith("??"):
+            exclude = os.path.join(owner.git(["rev-parse", "--git-common-dir"]).strip(), "info", "exclude")
+            if not os.path.isabs(exclude):
+                exclude = os.path.join(owner.root, exclude)
+            os.makedirs(os.path.dirname(exclude), exist_ok=True)
+            with open(exclude, "a", encoding="utf-8") as fh:
+                fh.write("\n%s\n" % inside)
+            out(_(".git/info/exclude에 %s 추가 (이 저장소에서만 무시)") % inside)
+    if not args.dir:
+        out(_("Claude Code는 세션을 시작한 폴더에서만 이 설정을 읽습니다. 상위 폴더처럼 다른 곳에서 "
+              "세션을 시작한다면 `recheck hook install --dir <그 폴더>`로 그곳에도 설치하세요."))
+    if added:
+        out(_("실행 중인 세션에 반영되지 않으면 세션을 새로 시작하세요."))
+    if here is not None and (not args.dir or has_ledger(here)):
+        cfg = open_ctx(need_session=False).led.config()
+        if cfg.get("auto") == "on":
+            try:
+                out(_("자동 추출·판정 켜짐 (LLM 경로: %s, 모델: %s). 끄려면 `recheck config auto off`.") % (
+                    llm.pick_backend(cfg), llm.settings(cfg)["model"]))
+            except llm.LLMUnavailable:
+                out(_("LLM이 준비되지 않아 자동 추출·판정은 동작하지 않습니다. `recheck config`로 확인하세요."))
     return 0
 
 
@@ -861,6 +905,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("hook", help=_("Claude Code hook 연동"))
     s.add_argument("action", choices=["stop", "prompt", "install", "print"])
+    s.add_argument("--dir", metavar=_("폴더"),
+                   help=_("install: 저장소 루트 대신 이 폴더에 설치 (세션을 다른 폴더에서 시작할 때)"))
     s.set_defaults(fn=cmd_hook)
     return p
 
@@ -890,9 +936,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         if args.chdir:
             os.chdir(args.chdir)
-        return args.fn(args)
+        code = args.fn(args)
+        sys.stdout.flush()  # 끊긴 파이프는 여기서 드러나야 아래에서 조용히 처리할 수 있다
+        return code
     except (Fail, GitError, llm.LLMError) as e:
         sys.stderr.write(_("오류: %s\n") % e)
         return 1
     except BrokenPipeError:
+        # `recheck status | head`처럼 읽는 쪽이 먼저 닫은 경우. 남은 출력을 버리지 않으면
+        # 파이썬이 끝나면서 다시 flush하다가 오류 메시지를 찍는다.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
         return 0
